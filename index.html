@@ -233,6 +233,27 @@
       });
       return segments;
     }
+    function encodeRLP(input) {
+      if (Array.isArray(input)) {
+        const body = input.map(encodeRLP).join('');
+        const len = body.length / 2, lh = len.toString(16).padStart(Math.ceil(len.toString(16).length / 2) * 2, '0');
+        return (len <= 55 ? (0xc0 + len).toString(16) : (0xf7 + lh.length / 2).toString(16) + lh) + body;
+      }
+      let h = (input || '0x').replace(/^0x/i, '');
+      if (h.length % 2) h = '0' + h;
+      const len = h.length / 2;
+      if (len === 1 && parseInt(h, 16) <= 0x7f) return h;
+      const lh = len.toString(16).padStart(Math.ceil(len.toString(16).length / 2) * 2, '0');
+      return (len <= 55 ? (0x80 + len).toString(16).padStart(2, '0') : (0xb7 + lh.length / 2).toString(16) + lh) + h;
+    }
+
+    function rebuildEthRawHex(tx) {
+      const q = (v) => (!v || v === '0x0' || v === '0x00') ? '0x' : '0x' + BigInt(v).toString(16);
+      const al = (tx.accessList || []).map(a => [a.address, a.storageKeys || []]);
+      return parseInt(tx.type || '0x0', 16) === 2
+        ? '0x02' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', al, q(tx.yParity || tx.v), q(tx.r), q(tx.s)])
+        : '0x' + encodeRLP([q(tx.nonce), q(tx.gasPrice), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', q(tx.v), q(tx.r), q(tx.s)]);
+    }
 
     async function decodeTx() {
       const errBox = document.getElementById('errorBox');
@@ -252,33 +273,35 @@
             : "Note: You pasted a 32-byte Bitcoin TXID (an ID, not the full serialized transaction). Trying to auto-fetch raw hex from public explorer...";
           errBox.style.display = 'block';
 
-          let fetchedHex = null;
+          let fetchedHex = null, lastErr = "no response";
           try {
             if (isEthHash) {
-              const rpcRes = await fetch("https://llamarpc.com", {
+              const res = await fetch("https://publicnode.com", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getRawTransactionByHash", params: [`0x${txid}`] })
+                body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionByHash", params: [`0x${txid}`] })
               });
-              if (rpcRes.ok) {
-                const rpcJson = await rpcRes.json();
-                if (rpcJson && rpcJson.result) fetchedHex = rpcJson.result;
-              }
+              const json = await res.json();
+              if (json.result) fetchedHex = rebuildEthRawHex(json.result);
+              else lastErr = json.error?.message || "tx not found";
             } else {
               let res = await fetch(`https://mempool.space{txid}/hex`);
               if (!res.ok) res = await fetch(`https://blockstream.info{txid}/hex`);
               if (res.ok) fetchedHex = (await res.text()).trim();
+              else lastErr = `HTTP ${res.status}`;
             }
-          } catch (_) {
-            // Network/CORS failure handled gracefully below
+          } catch (e) {
+            lastErr = e.message;
           }
+
 
           if (!fetchedHex) {
             throw new Error(isEthHash
-              ? "Auto-fetch failed: You entered a 32-byte Ethereum Tx Hash (the transaction's ID), not the full raw RLP hex, and the public RPC didn't return raw bytes. On Etherscan, open the transaction -> click 'More Details' -> 'Get Raw Tx Hex' and paste that full string."
-              : "Auto-fetch failed: You entered a 32-byte Bitcoin TXID (the transaction's ID), not the full raw serialized hex, and public explorer APIs couldn't retrieve it. Copy the full raw transaction hex from your block explorer and paste it here."
+              ? `Auto-fetch failed (${lastErr}): You entered a 32-byte Ethereum Tx Hash (the transaction's ID), not the full raw RLP hex, and the public RPC didn't return raw bytes. On Etherscan, open the transaction -> click 'More Details' -> 'Get Raw Tx Hex' and paste that full string.`
+              : `Auto-fetch failed (${lastErr}): You entered a 32-byte Bitcoin TXID (the transaction's ID), not the full raw serialized hex, and public explorer APIs couldn't retrieve it. Copy the full raw transaction hex from your block explorer and paste it here.`
             );
           }
+
 
           document.getElementById('hexInput').value = fetchedHex;
           errBox.style.display = 'none';
