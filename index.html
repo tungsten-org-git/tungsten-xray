@@ -101,6 +101,7 @@
       <button class="primary" onclick="decodeTx()">Decode Hex</button>
       <button onclick="loadSample('legacy')">Load Sample: Legacy P2PKH</button>
       <button onclick="loadSample('segwit')">Load Sample: SegWit P2WPKH</button>
+      <button onclick="loadSample('eth1559')">Load Sample: ETH EIP-1559</button>
       <button onclick="clearAll()">Clear</button>
     </div>
 
@@ -136,6 +137,8 @@
     const SAMPLES = {
       legacy: "01000000017b1eabe0209b1fe794124575ef807057c77ada2138ae4fa8d6c4de0398a14f3f00000000494830450221008949f0cb400094ad2b5eb399d59d01c14d73d8fe6e96df1a7150deb388ab8935022079656090d7f6bac4c9a94e0aad311a4268e082a725f8aeae0573fb12ff866a5f01ffffffff01f0ca052a010000001976a914cbc20a7664f2f69e5355aa427045bc15e7c6c77288ac00000000",
       segwit: "02000000000101595895ea20179de87052b4046dfe6fd515860505d6511a9004cf12a1f93cac7c0100000000ffffffff02404b4c0000000000160014d85c2b71d0060b09c9886aeb815e50991dda124d204e00000000000017a914748284390f9e263a4b766a75d0633c50426eb875870247304402203609e17b84f6a7d30c80bfa610b5b4542f32a8a0d5447a12fb1366d7f01cc44a0220573a954c4518331561406f90300e8f3358f51928d43c212a8caed02de67eebee0121025476c2e83188368da1ff3e292e7acafcdb3566bb0ad253f62fc70f07aadc61d300000000"
+      eth1559: "0x02f8720182012a843b9aca008506fc23ac0082520894d8da6bf26964af9d7eed9e03e53415d37aa96045880de0b6b3a764000080c001a028ef61340bd939bc2195fe537567866003e1a15d3c71ff63e1590620aa636276a067cbe9d8997f761aecb703304b3800ccf555c9f3dc64214b297fb1966a3b6d83"
+
     };
 
     function loadSample(type) {
@@ -150,7 +153,7 @@
     }
 
     function hexToBytes(hex) {
-      const clean = hex.replace(/\s+/g, '');
+      const clean = hex.trim().replace(/^0x/i, '').replace(/\s+/g, '');
       if (!clean || clean.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(clean)) {
         throw new Error("Invalid hex string: must contain an even number of hexadecimal characters.");
       }
@@ -186,6 +189,50 @@
       if (first === 0xfe) return { value: readUInt32LE(bytes, offset+1), size: 5 };
       return { value: Number(readUInt64LE(bytes, offset+1)), size: 9 };
     }
+        function bytesToBigIntBE(b) {
+      return b.reduce((acc, byte) => (acc << 8n) + BigInt(byte), 0n);
+    }
+
+    function decodeRLP(bytes, offset = 0) {
+      const p = bytes[offset];
+      if (p <= 0x7f) return { type: 'bytes', data: bytes.slice(offset, offset + 1), start: offset, end: offset + 1 };
+      if (p <= 0xb7) {
+        const end = offset + 1 + (p - 0x80);
+        return { type: 'bytes', data: bytes.slice(offset + 1, end), start: offset, end };
+      }
+      if (p <= 0xbf) {
+        const ll = p - 0xb7, len = Number(bytesToBigIntBE(bytes.slice(offset + 1, offset + 1 + ll)));
+        const end = offset + 1 + ll + len;
+        return { type: 'bytes', data: bytes.slice(offset + 1 + ll, end), start: offset, end };
+      }
+      const isShort = p <= 0xf7;
+      const ll = isShort ? 0 : p - 0xf7;
+      const len = isShort ? (p - 0xc0) : Number(bytesToBigIntBE(bytes.slice(offset + 1, offset + 1 + ll)));
+      const end = offset + 1 + ll + len, items = [];
+      for (let cur = offset + 1 + ll; cur < end; ) {
+        const item = decodeRLP(bytes, cur);
+        items.push(item);
+        cur = item.end;
+      }
+      return { type: 'list', items, start: offset, end };
+    }
+
+    function decodeEth(bytes) {
+      const segments = [], isTyped = bytes[0] <= 0x03;
+      if (isTyped) segments.push({ id: 0, label: "ETH Tx Type", value: `0x0${bytes[0]} (EIP-1559)`, start: 0, end: 1, color: "var(--c-flag)" });
+      const root = decodeRLP(bytes, isTyped ? 1 : 0);
+      const labels = isTyped
+        ? ["Chain ID", "Nonce", "Max Priority Fee (wei)", "Max Fee (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "Access List", "v", "r", "s"]
+        : ["Nonce", "Gas Price (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "v", "r", "s"];
+      const colors = ["var(--c-ver)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-out)", "var(--c-out)", "var(--c-out)", "var(--c-wit)", "var(--c-lock)", "var(--c-lock)", "var(--c-lock)"];
+      root.items.forEach((it, i) => {
+        const val = it.type === 'list' ? `${it.items.length} items`
+          : i === 5 && isTyped || i === 3 && !isTyped || i >= 7 ? `0x${bytesToHex(it.data) || '0'}`
+          : bytesToBigIntBE(it.data).toString();
+        segments.push({ id: segments.length, label: labels[i] || `Field #${i}`, value: val, start: it.start, end: it.end, color: colors[i] || "var(--c-in)" });
+      });
+      return segments;
+    }
 
     function decodeTx() {
       const errBox = document.getElementById('errorBox');
@@ -194,6 +241,12 @@
 
       try {
         const { bytes } = hexToBytes(document.getElementById('hexInput').value);
+        if ((bytes[0] <= 0x03 && bytes[1] >= 0xc0) || bytes[0] >= 0xf7) {
+          renderResults(bytes, decodeEth(bytes));
+          grid.style.display = 'grid';
+          return;
+        }
+
         let offset = 0;
         const segments = [];
 
