@@ -105,7 +105,7 @@
       <button onclick="clearAll()">Clear</button>
     </div>
 
-    <textarea id="hexInput" placeholder="Paste raw transaction hex here..."></textarea>
+    <textarea id="hexInput" placeholder="Paste raw transaction hex (BTC/ETH) OR a 32-byte TXID / Tx Hash to auto-fetch..."></textarea>
     <div id="errorBox" class="error"></div>
 
     <div class="grid" id="outputGrid" style="display:none;">
@@ -234,13 +234,57 @@
       return segments;
     }
 
-    function decodeTx() {
+    async function decodeTx() {
       const errBox = document.getElementById('errorBox');
       const grid = document.getElementById('outputGrid');
       errBox.style.display = 'none';
 
       try {
-        const { bytes } = hexToBytes(document.getElementById('hexInput').value);
+        const rawInput = document.getElementById('hexInput').value.trim();
+        let { bytes } = hexToBytes(rawInput);
+
+        if (bytes.length === 32) {
+          const isEthHash = /^0x/i.test(rawInput);
+          const txid = bytesToHex(bytes);
+
+          errBox.textContent = isEthHash
+            ? "Note: You pasted a 32-byte Ethereum Tx Hash (an ID, not the full raw RLP payload). Trying to auto-fetch raw hex from public RPC..."
+            : "Note: You pasted a 32-byte Bitcoin TXID (an ID, not the full serialized transaction). Trying to auto-fetch raw hex from public explorer...";
+          errBox.style.display = 'block';
+
+          let fetchedHex = null;
+          try {
+            if (isEthHash) {
+              const rpcRes = await fetch("https://llamarpc.com", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getRawTransactionByHash", params: [`0x${txid}`] })
+              });
+              if (rpcRes.ok) {
+                const rpcJson = await rpcRes.json();
+                if (rpcJson && rpcJson.result) fetchedHex = rpcJson.result;
+              }
+            } else {
+              let res = await fetch(`https://mempool.space{txid}/hex`);
+              if (!res.ok) res = await fetch(`https://blockstream.info{txid}/hex`);
+              if (res.ok) fetchedHex = (await res.text()).trim();
+            }
+          } catch (_) {
+            // Network/CORS failure handled gracefully below
+          }
+
+          if (!fetchedHex) {
+            throw new Error(isEthHash
+              ? "Auto-fetch failed: You entered a 32-byte Ethereum Tx Hash (the transaction's ID), not the full raw RLP hex, and the public RPC didn't return raw bytes. On Etherscan, open the transaction -> click 'More Details' -> 'Get Raw Tx Hex' and paste that full string."
+              : "Auto-fetch failed: You entered a 32-byte Bitcoin TXID (the transaction's ID), not the full raw serialized hex, and public explorer APIs couldn't retrieve it. Copy the full raw transaction hex from your block explorer and paste it here."
+            );
+          }
+
+          document.getElementById('hexInput').value = fetchedHex;
+          errBox.style.display = 'none';
+          ({ bytes } = hexToBytes(fetchedHex));
+        }
+
         if ((bytes[0] <= 0x03 && bytes[1] >= 0xc0) || bytes[0] >= 0xf7) {
           renderResults(bytes, decodeEth(bytes));
           grid.style.display = 'grid';
