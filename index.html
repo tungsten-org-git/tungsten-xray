@@ -226,9 +226,10 @@
         : ["Nonce", "Gas Price (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "v", "r", "s"];
       const colors = ["var(--c-ver)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-out)", "var(--c-out)", "var(--c-out)", "var(--c-wit)", "var(--c-lock)", "var(--c-lock)", "var(--c-lock)"];
       root.items.forEach((it, i) => {
+        const toIdx = isTyped ? 5 : 3, hexFrom = isTyped ? 7 : 5;
         const val = it.type === 'list' ? `${it.items.length} items`
-          : i === 5 && isTyped || i === 3 && !isTyped || i >= 7 ? `0x${bytesToHex(it.data) || '0'}`
-          : bytesToBigIntBE(it.data).toString();
+          : (i === toIdx || i >= hexFrom) ? `0x${bytesToHex(it.data) || '0'}`
+          : bytesToBigIntBE(it.data).toString();        
         segments.push({ id: segments.length, label: labels[i] || `Field #${i}`, value: val, start: it.start, end: it.end, color: colors[i] || "var(--c-in)" });
       });
       return segments;
@@ -274,9 +275,8 @@
           errBox.style.display = 'block';
 
                     let fetchedHex = null, lastErr = "no response";
-                    let fetchedHex = null, lastErr = "no response";
           if (isEthHash) {
-            const rpcs = ["https://publicnode.com", "https://llamarpc.com"];
+            const rpcs = ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"];            
             for (const url of rpcs) {
               try {
                 const res = await fetch(url, {
@@ -292,7 +292,7 @@
           } else {
             // Try PublicNode Bitcoin RPC (preflight-free text/plain) + REST explorers
             try {
-              const res = await fetch("https://publicnode.com", {
+              const res = await fetch("https://bitcoin-rpc.publicnode.com", {                
                 method: "POST",
                 headers: { "Content-Type": "text/plain" },
                 body: JSON.stringify({ jsonrpc: "1.0", id: 1, method: "getrawtransaction", params: [txid] })
@@ -302,7 +302,7 @@
             } catch (e) { lastErr = e.message; }
 
             if (!fetchedHex) {
-              for (const url of [`https://mempool.space{txid}/hex`, `https://blockstream.info{txid}/hex`]) {
+              for (const url of [`https://mempool.space/api/tx/${txid}/hex`, `https://blockstream.info/api/tx/${txid}/hex`]) {
                 try {
                   const res = await fetch(url);
                   if (res.ok) { fetchedHex = (await res.text()).trim(); break; }
