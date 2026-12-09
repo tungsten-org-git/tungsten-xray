@@ -461,534 +461,674 @@
 
     window.onload = () => loadSample('segwit');
   </script>
-  <script>
+<script>
+/* ===== Launch-polish block: auto-load, ?tx=/?hex= links, paste-to-decode, URL stripping,
+   plain-English summary + Copy Summary/Link, dynamic legend, tap-to-highlight, Base lookups.
+   Paste AFTER the multi-chain extension block, before the closing body tag. ===== */
 (() => {
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const b2h = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
-  const h2b = h => Uint8Array.from(h.match(/../g) || [], x => parseInt(x, 16));
-  const sha256 = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b));
-  const dsha = async b => sha256(await sha256(b));
-  const fmtTime = s => s ? new Date(s * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : '—';
-  const C = { ver: 'var(--c-ver)', flag: 'var(--c-flag)', in: 'var(--c-in)', out: 'var(--c-out)', wit: 'var(--c-wit)', lock: 'var(--c-lock)', mut: 'var(--muted)' };
+  const inner = window.decodeTx, innerRender = window.renderResults, innerClear = window.clearAll;
+  let run = 0, state = null, effSel = 'auto', pinned = null;
 
-  // ---------- base58 / varints / protobuf ----------
-  const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-  const b58enc = b => { let n = 0n; for (const x of b) n = (n << 8n) | BigInt(x); let s = ''; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; } for (const x of b) { if (x) break; s = '1' + s; } return s; };
-  const b58dec = s => { let n = 0n; for (const c of s) { const i = B58.indexOf(c); if (i < 0) throw new Error('Invalid base58 character'); n = n * 58n + BigInt(i); } let h = n ? n.toString(16) : ''; if (h.length % 2) h = '0' + h; const body = h2b(h); let z = 0; while (z < s.length && s[z] === '1') z++; const out = new Uint8Array(z + body.length); out.set(body, z); return out; };
-  const b58chk = async d => d.length === 25 && b2h((await dsha(d.slice(0, 21))).slice(0, 4)) === b2h(d.slice(21));
-  const tronB58 = async b21 => { const full = new Uint8Array(25); full.set(b21); full.set((await dsha(b21)).slice(0, 4), 21); return b58enc(full); };
-  const leb = (b, o) => { let v = 0n, s = 0n, n = 0; for (;;) { if (o + n >= b.length) throw new Error('Unexpected end of data while reading a varint'); const x = b[o + n++]; v |= BigInt(x & 0x7f) << s; if (!(x & 0x80)) return { v, n }; s += 7n; } };
-  const pbFields = (b, s, e) => {
-    const f = []; let o = s;
-    while (o < e) {
-      const st = o, k = leb(b, o); o += k.n;
-      const num = Number(k.v >> 3n), wt = Number(k.v & 7n); let vs, ve, v;
-      if (wt === 0) { const r = leb(b, o); vs = o; o += r.n; ve = o; v = r.v; }
-      else if (wt === 2) { const r = leb(b, o); o += r.n; vs = o; ve = o + Number(r.v); o = ve; }
-      else if (wt === 1) { vs = o; o += 8; ve = o; }
-      else if (wt === 5) { vs = o; o += 4; ve = o; }
-      else throw new Error('Not valid Tron protobuf (wire type ' + wt + ')');
-      if (o > e) throw new Error('Truncated protobuf data');
-      f.push({ num, wt, start: st, vs, ve, v });
-    }
-    return f;
+  /* ---------- styles ---------- */
+  const css = document.createElement('style');
+  css.textContent = `
+    #summaryCard{margin-top:16px;border-left:4px solid var(--accent);background:#0b1220}
+    #summaryCard h2{color:var(--accent)}
+    #summaryCard ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+    #summaryCard li{font-size:1rem;line-height:1.45;word-break:break-word;color:var(--text)}
+    #summaryCard li b{color:#fff}
+    #summaryCard li.flag{color:#fda4af}
+    #summaryCard li.ok{color:var(--muted)}
+    .sum-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+    .byte-span.pinned{outline:2px solid #fff;background:rgba(255,255,255,.2)!important}
+    .field-row.pinned{border-color:#fff;background:rgba(255,255,255,.06)}
+    #selBar{position:fixed;left:0;right:0;bottom:0;background:#0b1220;border-top:2px solid var(--accent);padding:10px 16px;font-size:.8rem;display:none;z-index:50;max-height:35vh;overflow:auto;word-break:break-all}
+    #selBar .h{font-family:ui-monospace,monospace;color:var(--muted);margin:4px 0}
+  `;
+  document.head.appendChild(css);
+
+  /* ---------- formatting ---------- */
+  const fmtUnits = (n, dec = 18, max = 8) => {
+    const big = BigInt(n), s = big.toString().padStart(dec + 1, '0');
+    const i = s.slice(0, -dec).replace(/\B(?=(\d{3})+(?!\d))/g, ','), f = s.slice(-dec).replace(/0+$/, '').slice(0, max);
+    return big > 0n && !/[1-9]/.test(i + f) ? '<' + (1 / 10 ** max).toFixed(max) : i + (f ? '.' + f : '');
+  };
+  const field = (segs, re) => { const s = segs.find(x => re.test(x.label)); return s ? String(s.value) : null; };
+  const NAMES = { 1: 'Ethereum', 10: 'Optimism', 56: 'BNB Smart Chain', 100: 'Gnosis', 137: 'Polygon', 250: 'Fantom', 324: 'zkSync Era', 8453: 'Base', 42161: 'Arbitrum One', 43114: 'Avalanche C-Chain', 59144: 'Linea', 11155111: 'Sepolia (testnet)' };
+  const SYMS = { 56: 'BNB', 137: 'POL', 250: 'FTM', 43114: 'AVAX', 100: 'xDAI' };
+  const RPCS = { 1: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com', 'https://eth.drpc.org'], 56: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.binance.org', 'https://bsc.drpc.org'], 8453: ['https://base-rpc.publicnode.com', 'https://mainnet.base.org', 'https://base.drpc.org'] };
+  const SEL = { a9059cbb: 'transfer(to, amount)', '095ea7b3': 'approve(spender, amount)', '23b872dd': 'transferFrom(from, to, amount)', '42842e0e': 'NFT safeTransferFrom', b88d4fde: 'NFT safeTransferFrom (with data)', a22cb465: 'setApprovalForAll(operator, approved)', '38ed1739': 'swapExactTokensForTokens (DEX swap)', '7ff36ab5': 'swapExactETHForTokens (DEX swap)', '18cbafe5': 'swapExactTokensForETH (DEX swap)', '3593564c': 'Uniswap Universal Router execute (swap)', '5ae401dc': 'multicall (batched calls)', ac9650d8: 'multicall (batched calls)', '2e1a7d4d': 'withdraw(amount)', d0e30db0: 'deposit() (e.g. wrapping the native coin)', '40c10f19': 'mint(to, amount)', '1249c58b': 'mint()', a0712d68: 'mint(quantity)' };
+
+  /* ---------- chain detection, legend, EVM recolor ---------- */
+  const LEG = {
+    btc: [['ver', 'Version'], ['flag', 'SegWit Flag'], ['in', 'Inputs'], ['out', 'Outputs'], ['wit', 'Witness'], ['lock', 'Locktime']],
+    evm: [['flag', 'Type'], ['ver', 'Chain ID'], ['in', 'Nonce · Fees · Gas'], ['out', 'To · Value · Calldata'], ['wit', 'Access List'], ['lock', 'Signature (v, r, s)']],
+    tron: [['ver', 'Block reference'], ['in', 'Wrappers'], ['out', 'Contract call'], ['flag', 'Memo'], ['lock', 'Timing · Fee limit']],
+    sol: [['ver', 'Sig count · Header'], ['wit', 'Signatures · Lookups'], ['in', 'Accounts'], ['lock', 'Blockhash'], ['out', 'Instructions'], ['flag', 'Version']],
+    xmr: [['ver', 'Version'], ['lock', 'Unlock time'], ['in', 'Inputs (rings)'], ['out', 'Outputs'], ['flag', 'Extra'], ['wit', 'RingCT']]
+  };
+  const EVC = { 'ETH Tx Type': 'flag', 'Chain ID': 'ver', 'Nonce': 'in', 'Max Priority Fee (wei)': 'in', 'Max Fee (wei)': 'in', 'Gas Price (wei)': 'in', 'Gas Limit': 'in', 'To Address': 'out', 'Value (wei)': 'out', 'Calldata': 'out', 'Access List': 'wit', v: 'lock', r: 'lock', s: 'lock' };
+  const detect = segs => {
+    const has = re => segs.some(s => re.test(s.label));
+    return has(/^(ETH Tx Type|Gas Limit)$/) ? 'evm' : has(/^Input Count \(VarInt\)$/) ? 'btc' : has(/^(Contract Type|Ref Block Bytes)$/) ? 'tron' : has(/^Signature Count$/) ? 'sol' : has(/^Unlock Time$/) ? 'xmr' : null;
+  };
+  const setLegend = chain => {
+    const l = document.querySelector('.legend'); if (!l || !LEG[chain]) return;
+    l.innerHTML = LEG[chain].map(([c, t]) => `<span><i class="dot" style="background:var(--c-${c})"></i>${t}</span>`).join('');
   };
 
-  // ---------- UI helpers ----------
-  const H = h => ({ h });
-  const val = v => (v && v.h !== undefined) ? v.h : esc(v);
-  const kv = rows => `<div class="field-list">${rows.filter(Boolean).map(([k, v]) => `<div class="field-row" style="cursor:default"><div class="field-top"><span class="field-name">${esc(k)}</span></div><div class="field-val">${val(v)}</div></div>`).join('')}</div>`;
-  const tbl = (head, rows) => `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.8rem;margin-top:8px"><tr>${head.map(h => `<th style="text-align:left;color:var(--muted);padding:4px 8px;border-bottom:1px solid var(--border)">${esc(h)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td style="padding:4px 8px;border-bottom:1px solid var(--border);font-family:ui-monospace,monospace;word-break:break-all">${val(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
-  const sub = t => `<h2 style="margin-top:18px">${esc(t)}</h2>`;
-  const note = t => `<p style="color:var(--muted);font-size:.82rem;margin:12px 0 0">${t}</p>`;
-  const txLink = (id, chain, label) => H(`<a href="#" data-tx="${esc(id)}" data-chain="${chain}" style="color:var(--accent);text-decoration:none">${esc(label || (id.slice(0, 10) + '…' + id.slice(-6)))}</a>`);
-  const box = () => { let x = $('extraBox'); if (!x) { x = document.createElement('div'); x.id = 'extraBox'; x.className = 'card'; x.style.cssText = 'display:none;margin-top:16px'; ($('fetchedBox') || $('errorBox')).after(x); } return x; };
-  const show = html => { const x = box(); x.innerHTML = html; x.style.display = 'block'; };
-  const hide = () => { box().style.display = 'none'; };
-  const jget = async (url, opt) => { const r = await fetch(url, opt); if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(url).host}`); return r.json(); };
-  const rpc = async (urls, method, params, ct = 'text/plain') => {
-    let last;
+  /* ---------- tap / click highlight + selection bar ---------- */
+  const bar = () => { let b = $('selBar'); if (!b) { b = document.createElement('div'); b.id = 'selBar'; document.body.appendChild(b); b.addEventListener('click', e => { if (e.target.id === 'selX') unpin(); }); } return b; };
+  const unpin = () => { pinned = null; document.querySelectorAll('.pinned').forEach(x => x.classList.remove('pinned')); bar().style.display = 'none'; };
+  const wireTaps = (segs, bytes) => {
+    unpin();
+    document.querySelectorAll('#hexMap .byte-span, #fieldList .field-row').forEach(el => {
+      el.onclick = () => {
+        const id = +el.dataset.segId, same = pinned === id, seg = segs.find(s => s.id === id);
+        unpin(); if (same || !seg) return;
+        pinned = id;
+        document.querySelectorAll(`[data-seg-id="${id}"]`).forEach(x => x.classList.add('pinned'));
+        const n = seg.end - seg.start, hex = n ? Array.from(bytes.slice(seg.start, seg.end), b => b.toString(16).padStart(2, '0')).join('') : '';
+        const b = bar();
+        b.innerHTML = `<button id="selX" style="float:right;padding:2px 10px">✕</button><b>${esc(seg.label)}</b> · bytes [${seg.start}..${seg.end}) · ${n} byte${n === 1 ? '' : 's'}<div class="h">${esc(hex.length > 300 ? hex.slice(0, 300) + '…' : hex || '(no bytes)')}</div><div>${seg.value}</div>`;
+        b.style.display = 'block';
+      };
+    });
+  };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') unpin(); });
+
+  /* ---------- summary card ---------- */
+  const card = () => { let c = $('summaryCard'); if (!c) { c = document.createElement('div'); c.id = 'summaryCard'; c.className = 'card'; c.style.display = 'none'; $('errorBox').after(c); } return c; };
+  const paint = () => {
+    const c = card();
+    if (!state) { c.style.display = 'none'; return; }
+    c.innerHTML = `<h2>Plain-English Summary</h2><ul>${state.rows.map(([k, v]) => `<li><b>${esc(k)}:</b> ${esc(v)}</li>`).join('')}${state.flags.length ? state.flags.map(f => `<li class="flag">⚠️ ${esc(f)}</li>`).join('') : '<li class="ok">✅ Red flags: none spotted (basic heuristics only, not a security audit)</li>'}</ul><div class="sum-actions"><button id="copySum" class="primary">Copy Summary</button><button id="copyLink">Copy Link</button></div>`;
+    c.style.display = 'block';
+  };
+  const setRow = (k, v) => { const r = state.rows.find(x => x[0] === k); if (r) r[1] = v; else state.rows.push([k, v]); };
+  const shareLink = () => {
+    const v = ($('hexInput').value || '').trim();
+    let u; try { u = new URL(location.href); } catch (e) { return ''; }
+    u.hash = ''; u.search = ''; u.searchParams.set(v.length > 120 ? 'hex' : 'tx', v);
+    if (effSel !== 'auto') u.searchParams.set('chain', effSel);
+    return u.toString();
+  };
+  const copy = async (text, btn) => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+      const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select();
+      try { ok = document.execCommand('copy'); } catch (_) { } t.remove();
+    }
+    const o = btn.textContent; btn.textContent = ok ? 'Copied!' : 'Copy failed'; setTimeout(() => { btn.textContent = o; }, 1500);
+  };
+  card().addEventListener('click', e => {
+    if (!state) return;
+    if (e.target.id === 'copySum') {
+      const link = shareLink();
+      copy([`🔍 ${state.title}`, ...state.rows.map(([k, v]) => `• ${k}: ${v}`), ...(state.flags.length ? state.flags.map(f => `⚠️ ${f}`) : ['✅ No red flags spotted (basic checks)']), ...(/^https?:/.test(link) ? ['', '🔗 ' + link] : [])].join('\n'), e.target);
+    } else if (e.target.id === 'copyLink') copy(shareLink() || location.href, e.target);
+  });
+
+  /* ---------- per-chain summaries: return { title, rows:[[k,v]], flags:[] } ---------- */
+  function sumBtc(bytes, segs) {
+    const rows = [], flags = [], isSeg = segs.some(s => /^SegWit Marker/.test(s.label));
+    const nIn = parseInt(field(segs, /^Input Count/)) || 0, nOut = parseInt(field(segs, /^Output Count/)) || 0, ver = parseInt(field(segs, /^Version$/));
+    const outs = segs.filter(s => /^Output #\d+ Value$/.test(s.label)).map(s => BigInt(String(s.value).split(' ')[0]));
+    const pks = segs.filter(s => /^Output #\d+ ScriptPubKey$/.test(s.label)).map(s => String(s.value));
+    const kind = h => /^76a914[0-9a-f]{40}88ac$/.test(h) ? 'a legacy address (P2PKH)' : /^a914[0-9a-f]{40}87$/.test(h) ? 'a script-hash address (P2SH)' : /^0014[0-9a-f]{40}$/.test(h) ? 'a SegWit address (P2WPKH)' : /^0020[0-9a-f]{64}$/.test(h) ? 'a SegWit script address (P2WSH)' : /^5120[0-9a-f]{64}$/.test(h) ? 'a Taproot address (P2TR)' : /^6a/.test(h) ? 'OP_RETURN data' : /^(21[0-9a-f]{66}|41[0-9a-f]{130})ac$/.test(h) ? 'a bare public key (P2PK)' : 'a non-standard script';
+    const total = outs.reduce((a, b) => a + b, 0n);
+    rows.push(['Chain', `Bitcoin ${isSeg ? 'SegWit' : 'legacy'} transaction (v${ver}), ${bytes.length} bytes`]);
+    rows.push(['Action', `${nIn} input${nIn === 1 ? '' : 's'} → ${nOut} output${nOut === 1 ? '' : 's'}, ${fmtUnits(total, 8, 8)} BTC total to outputs. ` + outs.slice(0, 4).map((o, i) => `#${i}: ${fmtUnits(o, 8, 8)} BTC to ${kind(pks[i] || '')}`).join('; ') + (outs.length > 4 ? `; +${outs.length - 4} more` : '')]);
+    rows.push(['Fees paid', 'Not stored in the raw tx (fee = inputs − outputs, and inputs only point to earlier txs). Paste the TxID to look it up.']);
+    const seqs = segs.filter(s => /Sequence$/.test(s.label)).map(s => parseInt((String(s.value).slice(2).match(/../g) || ['ff']).reverse().join(''), 16));
+    if (seqs.some(x => x < 0xfffffffe)) flags.push('Signals Replace-By-Fee (RBF): can be replaced by a higher-fee version until it confirms.');
+    const lt = parseInt(field(segs, /^Locktime$/)); if (lt > 0) flags.push(`Locktime is set (${lt}): not valid in a block before that ${lt < 5e8 ? 'height' : 'timestamp'}.`);
+    if (pks.some(p => /^6a/.test(p))) flags.push('Has an OP_RETURN output (arbitrary data embedded on-chain).');
+    if (outs.some((o, i) => !/^6a/.test(pks[i] || '') && o < 546n)) flags.push('Has a dust-sized output (under 546 sats).');
+    if (pks.some(p => kind(p) === 'a non-standard script')) flags.push('Has a non-standard output script.');
+    if (nIn >= 10) flags.push(`Many inputs (${nIn}): typical of a consolidation or a batch.`);
+    if (segs.some(s => /^Trailing/.test(s.label))) flags.push('Has trailing bytes after the locktime (malformed or non-standard).');
+    return { title: 'Bitcoin transaction decoded', rows, flags };
+  }
+  function sumEvm(bytes, segs) {
+    const g = l => { const s = segs.find(x => x.label === l); return s ? String(s.value) : null; };
+    const rows = [], flags = [], typed = bytes[0] <= 3, tb = typed ? bytes[0] : null;
+    let cid = null; try { cid = window.__chainExt.evmChainId(bytes); } catch (e) { }
+    const net = cid == null ? 'Unknown EVM chain (pre-EIP-155 tx)' : NAMES[cid] || `EVM chain ${cid}`, sym = SYMS[cid] || 'ETH';
+    const to = g('To Address'), create = !to || to === '0x0' || to === '0x';
+    const cdRaw = g('Calldata'), data = cdRaw && cdRaw !== '0x0' ? cdRaw.slice(2).toLowerCase() : '';
+    const Val = BigInt(g('Value (wei)') || '0'), gas = BigInt(g('Gas Limit') || '0'), maxFee = BigInt(g('Max Fee (wei)') || g('Gas Price (wei)') || '0'), tip = g('Max Priority Fee (wei)');
+    const TN = { 1: 'EIP-2930', 2: 'EIP-1559', 3: 'EIP-4844' };
+    rows.push(['Chain', `${net}${cid != null ? ` (chain ID ${cid})` : ''} · ${typed ? `${TN[tb] || 'typed'} (type ${tb})` : 'legacy'} transaction · ${bytes.length} bytes`]);
+    const sel4 = data.slice(0, 8), word = i => data.slice(8 + 64 * i, 72 + 64 * i), addr = i => '0x' + word(i).slice(24), amt = i => BigInt('0x' + (word(i) || '0'));
+    const withVal = Val > 0n ? ` and sends ${fmtUnits(Val)} ${sym}` : '';
+    let action;
+    if (create) action = `Deploys a new smart contract (${data.length / 2} bytes of init code)${withVal}`;
+    else if (!data) action = Val > 0n ? `Sends ${fmtUnits(Val)} ${sym} to ${to}` : `Sends 0 ${sym} to ${to} with no data`;
+    else if (sel4 === 'a9059cbb' && data.length >= 136) action = `Token transfer of ${amt(1)} raw units (÷ 10^decimals) to ${addr(0)}, via token contract ${to}${withVal}`;
+    else if (sel4 === '095ea7b3' && data.length >= 136) action = amt(1) === 0n ? `Revokes the token approval for spender ${addr(0)} on contract ${to}` : `Approves ${addr(0)} to spend ${amt(1) >= 2n ** 255n ? 'UNLIMITED' : amt(1) + ' raw units of'} the sender's tokens on contract ${to}`;
+    else if (sel4 === 'a22cb465' && data.length >= 136) action = `${amt(1) ? 'Grants' : 'Revokes'} operator ${addr(0)} control of ALL the sender's NFTs/tokens on contract ${to}`;
+    else if (sel4 === '23b872dd' && data.length >= 200) action = `Moves tokens from ${addr(0)} to ${addr(1)} (${amt(2)} raw units / token ID) on contract ${to}`;
+    else action = `Calls ${SEL[sel4] || 'an unrecognized function (selector 0x' + sel4 + ')'} on contract ${to}${withVal}`;
+    rows.push(['Action', action]);
+    rows.push(['Fees paid', `Not in the raw tx. It can be at most ${fmtUnits(gas * maxFee)} ${sym} (gas limit ${gas} × max ${fmtUnits(maxFee, 9, 3)} gwei${tip ? `, tip cap ${fmtUnits(BigInt(tip), 9, 3)} gwei` : ''}); the real fee is set when mined. Paste the tx hash to see it.`]);
+    if (sel4 === '095ea7b3' && data.length >= 136 && amt(1) >= 2n ** 255n) flags.push(`UNLIMITED token approval: spender ${addr(0)} can move all of that token from the sender's wallet until revoked.`);
+    if (sel4 === 'a22cb465' && data.length >= 136 && amt(1)) flags.push(`setApprovalForAll(true): operator ${addr(0)} can move every token in that collection. Only grant this to marketplaces you trust.`);
+    if (create) flags.push('Contract creation: the code being deployed is in the Calldata field.');
+    if (!create && /^0x0{40}$/.test(to)) flags.push('Recipient is the zero address: funds sent there are burned.');
+    if (!create && data && !SEL[sel4] && Val > 0n) flags.push(`Sends ${sym} to a contract through an unrecognized function. Check the contract before signing anything similar.`);
+    if (cid == null) flags.push('No chain ID in the signature (pre-EIP-155): this tx could be replayed on other chains that share the key.');
+    if (tb === 1 || tb === 3) flags.push(`Type ${tb} transactions have a different field layout than the field names shown below, so treat those names as approximate.`);
+    return { title: `${net} transaction decoded`, rows, flags, cid, sym };
+  }
+  function sumTron(bytes, segs) {
+    const g = re => field(segs, re), rows = [], flags = [];
+    const type = g(/^Contract Type$/) || 'unknown', from = g(/^From/), to = g(/^To$/), amt = g(/^Amount$/), ca = g(/^Contract Address$/), cd = g(/^Call Data$/), fl = g(/^Fee Limit$/), memo = g(/^Memo/);
+    rows.push(['Chain', `Tron · ${type} · ${bytes.length} bytes`]);
+    rows.push(['Action', amt && to ? `Sends ${amt} from ${from} to ${to}` : ca ? `Calls contract ${ca}${cd ? ': ' + cd : ''}${from ? ' (from ' + from + ')' : ''}` : `${type}${from ? ' by ' + from : ''}`]);
+    rows.push(['Fees paid', fl ? `Not in the raw data. Capped at ${fl} (fee limit); Tron burns bandwidth/energy first.` : 'Not in the raw data (paid in bandwidth/energy; depends on the sender\'s resources).']);
+    if (memo) rows.push(['Memo', memo.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')]);
+    if (cd && /unlimited/.test(cd)) flags.push('UNLIMITED token approval: the spender can move all of that token from the sender.');
+    if (cd && /^approve\(/.test(cd) && !/unlimited/.test(cd)) flags.push('Token approval: lets the named spender move the sender\'s tokens up to that amount.');
+    return { title: 'Tron transaction decoded', rows, flags };
+  }
+  function sumSol(bytes, segs) {
+    const rows = [], flags = [], nSig = parseInt(field(segs, /^Signature Count$/)) || 1, ver = field(segs, /^Message Version$/) || 'legacy';
+    const payer = (field(segs, /^Account #0$/) || '').split(' ')[0];
+    const ixs = [];
+    segs.forEach(s => { const m = s.label.match(/^Instruction #(\d+) Program$/); if (m) ixs[+m[1]] = { prog: String(s.value) }; });
+    segs.forEach(s => { const m = s.label.match(/^Instruction #(\d+) Data$/); if (m && ixs[+m[1]]) ixs[+m[1]].data = String(s.value); });
+    const pname = p => { const m = (p || '').match(/\(([^)]+)\)$/); return m ? m[1] : 'unknown program ' + (p || '?').slice(0, 8) + '…'; };
+    const real = ixs.filter(x => x && !/Compute Budget/.test(x.prog));
+    rows.push(['Chain', `Solana ${ver} transaction · ${nSig} signature${nSig === 1 ? '' : 's'} · ${bytes.length} bytes`]);
+    rows.push(['Action', real.length ? real.slice(0, 4).map(x => `${pname(x.prog)}: ${x.data}`).join('; ') + (real.length > 4 ? `; +${real.length - 4} more` : '') : 'Only compute-budget instructions']);
+    let lamp = 5000 * nSig, pri = '';
+    const lim = ixs.map(x => x && (x.data || '').match(/^Set compute unit limit: (\d+)/)).find(Boolean), prc = ixs.map(x => x && (x.data || '').match(/micro-lamports/) && x.data.match(/: (\d+)/)).find(Boolean);
+    if (lim && prc) { const p = Math.ceil(+lim[1] * +prc[1] / 1e6); lamp += p; pri = ` + ~${p.toLocaleString()} lamports priority fee`; }
+    rows.push(['Fees paid', `At least ${lamp.toLocaleString()} lamports (${fmtUnits(lamp, 9, 9)} SOL): 5,000 per signature${pri}. Paste the signature for the exact figure.`]);
+    if (payer) rows.push(['Fee payer', payer]);
+    const unk = [...new Set(ixs.filter(x => x && !/\(/.test(x.prog)).map(x => x.prog.slice(0, 8) + '…'))];
+    if (unk.length) flags.push(`Calls ${unk.length} program${unk.length === 1 ? '' : 's'} this decoder doesn't recognize (${unk.slice(0, 3).join(', ')}): the instruction data can't be explained.`);
+    if (ixs.some(x => x && /SPL Token|Token-2022/.test(x.prog) && /^0x(04|0d)/.test(x.data || ''))) flags.push('Token delegate approval: grants another account the right to spend tokens from the owner.');
+    if (ixs.some(x => x && /SPL Token|Token-2022/.test(x.prog) && /^0x06/.test(x.data || ''))) flags.push('Changes a token account or mint authority (SetAuthority).');
+    if (segs.some(s => /^Lookup Table #/.test(s.label))) flags.push('Uses address lookup tables: some account addresses are hidden until the tables are resolved.');
+    return { title: 'Solana transaction decoded', rows, flags };
+  }
+  function sumXmr(bytes, segs) {
+    const rows = [], flags = [];
+    const nIn = field(segs, /^Input Count$/), nOut = field(segs, /^Output Count$/), fee = field(segs, /^Transaction Fee/);
+    const rings = segs.filter(s => /Ring Size$/.test(s.label)).map(s => parseInt(s.value)), extra = field(segs, /^Extra$/) || '', unlock = field(segs, /^Unlock Time$/) || '';
+    rows.push(['Chain', `Monero · ${bytes.length} bytes`]);
+    rows.push(['Action', `${nIn} input${nIn === '1' ? '' : 's'}${rings.length ? ' (each hidden in a ring of ' + [...new Set(rings)].join('/') + ')' : ''} → ${nOut} output${nOut === '1' ? '' : 's'} to one-time stealth keys. Amounts and recipients are encrypted, so there is no amount to show.`]);
+    rows.push(['Fees paid', fee ? fee.replace(/^\d+ piconero \(/, '').replace(/\)$/, '') : 'Not present in this tx version']);
+    rows.push(['What an observer still learns', 'Ring members, key images, fee, tx shape and size. See the Monero panel below for the full list.']);
+    if (rings.some(r => r !== 16)) flags.push(`Unusual ring size (${[...new Set(rings)].join(', ')}): the current standard is 16, so this tx is older or from a non-standard wallet.`);
+    if (/UNENCRYPTED/.test(extra)) flags.push('Unencrypted payment ID: ties this tx to an invoice or service.');
+    if (unlock && !/^0 /.test(unlock)) flags.push(`Unlock time is set (${unlock}): unusual, so it stands out.`);
+    if (segs.some(s => /Input #\d+ Amount$/.test(s.label) && !/^0 \(/.test(s.value))) flags.push('Pre-RingCT amounts are visible in plaintext.');
+    return { title: 'Monero transaction decoded', rows, flags };
+  }
+  function buildSummary(chain, bytes, segs) {
+    const f = { btc: sumBtc, evm: sumEvm, tron: sumTron, sol: sumSol, xmr: sumXmr }[chain];
+    state = f ? f(bytes, segs) : null; paint();
+  }
+
+  /* ---------- renderResults wrapper ---------- */
+  window.renderResults = function (bytes, segs) {
+    const chain = detect(segs);
+    if (chain === 'evm') segs.forEach(s => {
+      if (EVC[s.label]) s.color = `var(--c-${EVC[s.label]})`;
+      if (s.label === 'ETH Tx Type') s.value = `0x0${bytes[0]} (${{ 1: 'EIP-2930', 2: 'EIP-1559', 3: 'EIP-4844' }[bytes[0]] || 'typed'})`;
+    });
+    innerRender(bytes, segs);
+    try { setLegend(chain); wireTaps(segs, bytes); buildSummary(chain, bytes, segs); } catch (e) { console.error('summary failed', e); }
+  };
+
+  /* ---------- explorer-URL stripping ---------- */
+  const HOSTS = [[/(^|\.)etherscan\.io$/, 'eth'], [/(^|\.)bscscan\.com$/, 'bsc'], [/(^|\.)basescan\.org$/, 'base'], [/(^|\.)(mempool\.space|blockstream\.info|blockchain\.com|btcscan\.org)$/, 'btc'], [/(^|\.)tronscan\.org$/, 'tron'], [/(^|\.)(solscan\.io|solana\.fm|explorer\.solana\.com)$/, 'sol'], [/(^|\.)(xmrchain\.net|monerohash\.com)$/, 'xmr']];
+  const TOK = [/^0x[0-9a-f]{64}$/i, /^[0-9a-f]{64}$/i, /^0x[0-9a-f]{40}$/i, /^(bc1|tb1)[a-z0-9]{20,80}$/i, /^T[1-9A-HJ-NP-Za-km-z]{33}$/, /^[1-9A-HJ-NP-Za-km-z]{86,90}$/, /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/];
+  function extract(raw) {
+    if (!/^(https?:\/\/|www\.)\S+$/i.test(raw) && !/^[a-z0-9-]+(\.[a-z0-9-]+)+\/\S+$/i.test(raw)) return null;
+    let u; try { u = new URL(/^https?:/i.test(raw) ? raw : 'https://' + raw); } catch (e) { return null; }
+    const chain = (HOSTS.find(([r]) => r.test(u.hostname.toLowerCase())) || [])[1] || null;
+    let txt = u.pathname + ' ' + u.hash + ' ' + u.search; try { txt = decodeURIComponent(txt); } catch (e) { }
+    const parts = txt.split(/[\/?#&=\s]+/).filter(Boolean);
+    for (const re of TOK) { const t = parts.find(p => re.test(p)); if (t) return { value: t, chain }; }
+    if (chain === 'sol') { const t = parts.find(p => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(p)); if (t) return { value: t, chain }; }
+    return { error: "Couldn't find a transaction hash or address in that link. Paste the hash itself or the raw hex." };
+  }
+
+  /* ---------- Base (chain 8453) hash lookup ---------- */
+  async function baseLookup(s) {
+    const h = '0x' + s.replace(/^0x/i, '').toLowerCase(); let tx = null, last = 'not found';
+    for (const u of RPCS[8453]) {
+      try {
+        const j = await (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getTransactionByHash', params: [h] }) })).json();
+        if (j.result) { tx = j.result; break; } last = j.error ? j.error.message : 'not found';
+      } catch (e) { last = e.message; }
+    }
+    if (!tx) throw new Error('Base: ' + last);
+    if (!['0x0', '0x2'].includes(tx.type || '0x0')) throw new Error(`Base: tx type ${tx.type} can't be rebuilt (only legacy and EIP-1559)`);
+    const hex = rebuildEthRawHex(tx), b = Uint8Array.from(hex.slice(2).match(/../g), x => parseInt(x, 16));
+    window.fetchedRawHex = hex; $('errorBox').style.display = 'none';
+    window.renderResults(b, decodeEth(b)); $('outputGrid').style.display = 'grid';
+    const eb = $('extraBox'); if (eb) { eb.innerHTML = `<h2>Base transaction</h2><div class="field-list"><div class="field-row" style="cursor:default"><div class="field-top"><span class="field-name">From (recovered by the node from the signature)</span></div><div class="field-val">${esc(tx.from)}</div></div><div class="field-row" style="cursor:default"><div class="field-top"><span class="field-name">Status</span></div><div class="field-val">${tx.blockNumber ? 'Included in block ' + parseInt(tx.blockNumber, 16) : 'Pending'}</div></div></div>`; eb.style.display = 'block'; }
+  }
+
+  /* ---------- async enrichment (real fee + status) ---------- */
+  async function enrichBtc(id, my) {
+    for (const u of ['https://mempool.space/api', 'https://blockstream.info/api']) {
+      try {
+        const r = await fetch(`${u}/tx/${id}`); if (!r.ok) continue; const t = await r.json();
+        if (my !== run || !state) return;
+        setRow('Fees paid', `${t.fee.toLocaleString()} sats (${fmtUnits(t.fee, 8, 8)} BTC), about ${(t.fee / Math.ceil(t.weight / 4)).toFixed(1)} sat/vB`);
+        setRow('Status', t.status && t.status.confirmed ? `Confirmed in block ${t.status.block_height}` : 'Unconfirmed (in the mempool)');
+        paint(); return;
+      } catch (e) { }
+    }
+  }
+  async function enrichEvm(hash, my) {
+    const urls = RPCS[state.cid]; if (!urls) return; let rc = null;
     for (const u of urls) {
-      try {
-        const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': ct }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-        const j = await r.json();
-        if (j.error) { last = new Error(j.error.message || 'RPC error'); continue; }
-        return j.result;
-      } catch (e) { last = e; }
+      try { const j = await (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getTransactionReceipt', params: [hash] }) })).json(); if (j.result) { rc = j.result; break; } } catch (e) { }
     }
-    throw last || new Error('no RPC response');
-  };
-
-  // ---------- EVM (Ethereum + BSC) ----------
-  const EVM = {
-    1: { name: 'Ethereum', sym: 'ETH', rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com', 'https://eth.drpc.org'] },
-    56: { name: 'BNB Smart Chain', sym: 'BNB', rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.binance.org', 'https://bsc.drpc.org'] }
-  };
-  const CHAINS = { 1: 'Ethereum', 10: 'Optimism', 56: 'BNB Smart Chain', 97: 'BSC Testnet', 100: 'Gnosis', 137: 'Polygon', 250: 'Fantom', 324: 'zkSync Era', 8453: 'Base', 42161: 'Arbitrum One', 43114: 'Avalanche C-Chain', 59144: 'Linea', 11155111: 'Sepolia (testnet)' };
-  const evmChainId = b => {
-    const typed = b[0] <= 0x03, root = decodeRLP(b, typed ? 1 : 0);
-    if (typed) return Number(bytesToBigIntBE(root.items[0].data));
-    const v = bytesToBigIntBE(root.items[6].data);
-    return v >= 35n ? Number((v - 35n) / 2n) : null;
-  };
-  function evmInfo(s) {
-    try {
-      const h = s.replace(/^0x/i, '');
-      if (!/^[0-9a-f]+$/i.test(h) || h.length % 2) return;
-      const b = h2b(h);
-      if (!((b[0] <= 3 && b[1] >= 0xc0) || b[0] >= 0xf7)) return;
-      const id = evmChainId(b);
-      const nm = id == null ? 'Unknown (pre-EIP-155 legacy tx, no chain ID, no replay protection)' : `${CHAINS[id] || 'Unknown EVM chain'} (chain ID ${id})`;
-      show('<h2>EVM transaction</h2>' + kv([['Network', nm], ['Why this matters', 'The chain ID is covered by the signature, so a tx signed for one EVM chain (Ethereum = 1) cannot be replayed on another (BNB Smart Chain = 56). The byte layout is otherwise identical on all EVM chains.']]));
-    } catch (e) { /* informational only */ }
-  }
-  async function evmHash(s, sel) {
-    const h = '0x' + s.replace(/^0x/i, '').toLowerCase(), ids = sel === 'bsc' ? [56] : sel === 'eth' ? [1] : [1, 56], errs = [];
-    for (const id of ids) {
-      const c = EVM[id];
-      try {
-        const tx = await rpc(c.rpcs, 'eth_getTransactionByHash', [h]);
-        if (!tx) { errs.push(`${c.name}: not found`); continue; }
-        if (!['0x0', '0x2'].includes(tx.type || '0x0')) throw new Error(`tx type ${tx.type} can't be rebuilt (only legacy and EIP-1559)`);
-        const hex = rebuildEthRawHex(tx); window.fetchedRawHex = hex;
-        const b = h2b(hex.slice(2)); renderResults(b, decodeEth(b)); $('outputGrid').style.display = 'grid';
-        show(`<h2>${esc(c.name)} transaction</h2>` + kv([['Network', `${c.name} (chain ID ${id})`], ['Status', tx.blockNumber ? 'Included in block ' + parseInt(tx.blockNumber, 16) : 'Pending (mempool)'], ['From (recovered by the node from the signature)', tx.from], ['Tx hash', h]]));
-        return;
-      } catch (e) { errs.push(`${c.name}: ${e.message}`); }
-    }
-    throw new Error('Auto-fetch failed (' + errs.join(' · ') + '). Pick the right chain in the dropdown or paste the raw hex.');
+    if (!rc || my !== run || !state) return;
+    const used = BigInt(rc.gasUsed), price = BigInt(rc.effectiveGasPrice || 0), l1 = rc.l1Fee ? BigInt(rc.l1Fee) : 0n;
+    setRow('Fees paid', `${fmtUnits(used * price + l1)} ${state.sym} (${used.toLocaleString()} gas × ${fmtUnits(price, 9, 3)} gwei${l1 ? ' + L1 data fee' : ''})`);
+    if (rc.status === '0x0') state.flags.unshift('This transaction FAILED on-chain (reverted). The fee was still paid.'); else setRow('Status', `Success, block ${parseInt(rc.blockNumber, 16)}`);
+    paint();
   }
 
-  // ---------- Tron ----------
-  async function tronDecode(b) {
-    const S = [], add = (l, v, s, e, c) => S.push({ id: S.length, label: l, value: v, start: s, end: e, color: c });
-    const utf = x => { try { return new TextDecoder('utf-8', { fatal: true }).decode(x); } catch { return null; } };
-    const trx = v => `${v} sun (${(Number(v) / 1e6).toFixed(6)} TRX)`;
-    const A = async x => x.length === 21 && x[0] === 0x41 ? tronB58(x) : '0x' + b2h(x);
-    const TYPES = { 1: 'TransferContract (TRX transfer)', 2: 'TransferAssetContract (TRC10)', 4: 'VoteWitnessContract', 11: 'FreezeBalanceContract', 12: 'UnfreezeBalanceContract', 13: 'WithdrawBalanceContract', 30: 'CreateSmartContract', 31: 'TriggerSmartContract (contract call)', 54: 'FreezeBalanceV2Contract', 55: 'UnfreezeBalanceV2Contract' };
-    const call = async x => {
-      const w = i => x.slice(4 + 32 * i, 36 + 32 * i), amt = i => BigInt('0x' + (b2h(w(i)) || '0'));
-      const ad = i => tronB58(Uint8Array.from([0x41, ...w(i).slice(12)]));
-      const big = v => v >= (1n << 255n) ? 'unlimited (~2^256)' : v + ' raw units';
-      const sel = b2h(x.slice(0, 4));
-      if (sel === 'a9059cbb' && x.length === 68) return `transfer(to ${await ad(0)}, ${big(amt(1))})`;
-      if (sel === '095ea7b3' && x.length === 68) return `approve(spender ${await ad(0)}, ${big(amt(1))})`;
-      if (sel === '23b872dd' && x.length === 100) return `transferFrom(${await ad(0)} to ${await ad(1)}, ${big(amt(2))})`;
-      return '0x' + b2h(x);
-    };
-    let ctype = 0;
-    const valueField = async k => {
-      const N = ctype === 1 ? { 1: 'From (owner)', 2: 'To', 3: 'Amount' } : ctype === 31 ? { 1: 'From (owner)', 2: 'Contract Address', 3: 'Call Value', 4: 'Call Data', 5: 'Token Value', 6: 'Token ID' } : { 1: 'Owner' };
-      let v;
-      if (k.wt === 2) { const x = b.slice(k.vs, k.ve); v = (x.length === 21 && x[0] === 0x41) ? await tronB58(x) : (ctype === 31 && k.num === 4) ? await call(x) : '0x' + b2h(x); }
-      else if (k.num === 3 && (ctype === 1 || ctype === 31)) v = trx(k.v);
-      else v = String(k.v);
-      add(N[k.num] || `Field #${k.num}`, v, k.start, k.ve, C.out);
-    };
-    for (const f of pbFields(b, 0, b.length)) {
-      const sl = b.slice(f.vs, f.ve);
-      if (f.num === 1) add('Ref Block Bytes', b2h(sl), f.start, f.ve, C.ver);
-      else if (f.num === 3) add('Ref Block Number', String(f.v), f.start, f.ve, C.ver);
-      else if (f.num === 4) add('Ref Block Hash', b2h(sl), f.start, f.ve, C.ver);
-      else if (f.num === 8) add('Expiration', fmtTime(Number(f.v) / 1000), f.start, f.ve, C.lock);
-      else if (f.num === 10) add('Memo / Data', esc(utf(sl) ?? '0x' + b2h(sl)), f.start, f.ve, C.flag);
-      else if (f.num === 14) add('Timestamp', fmtTime(Number(f.v) / 1000), f.start, f.ve, C.lock);
-      else if (f.num === 18) add('Fee Limit', trx(f.v), f.start, f.ve, C.lock);
-      else if (f.num === 11 && f.wt === 2) {
-        add('Contract (wrapper)', `${f.ve - f.vs} bytes`, f.start, f.vs, C.in);
-        for (const g of pbFields(b, f.vs, f.ve)) {
-          if (g.num === 1 && g.wt === 0) { ctype = Number(g.v); add('Contract Type', TYPES[ctype] || `type ${ctype}`, g.start, g.ve, C.out); }
-          else if (g.num === 2 && g.wt === 2) {
-            add('Parameter (Any wrapper)', `${g.ve - g.vs} bytes`, g.start, g.vs, C.out);
-            for (const h of pbFields(b, g.vs, g.ve)) {
-              if (h.num === 1 && h.wt === 2) add('Type URL', esc(utf(b.slice(h.vs, h.ve)) || '?'), h.start, h.ve, C.out);
-              else if (h.num === 2 && h.wt === 2) {
-                add('Contract Value (wrapper)', `${h.ve - h.vs} bytes`, h.start, h.vs, C.out);
-                for (const k of pbFields(b, h.vs, h.ve)) await valueField(k);
-              } else add(`Parameter field #${h.num}`, h.wt === 2 ? '0x' + b2h(b.slice(h.vs, h.ve)) : String(h.v), h.start, h.ve, C.out);
-            }
-          } else add(`Contract field #${g.num}`, g.wt === 2 ? '0x' + b2h(b.slice(g.vs, g.ve)) : String(g.v), g.start, g.ve, C.out);
-        }
-      } else add(`Field #${f.num}`, f.wt === 2 ? '0x' + b2h(sl) : String(f.v), f.start, f.ve, C.mut);
-    }
-    return { segs: S, id: b2h(await sha256(b)) };
-  }
-  async function showTron(b, meta) {
-    const { segs, id } = await tronDecode(b);
-    renderResults(b, segs); $('outputGrid').style.display = 'grid';
-    const rows = [['TxID = SHA-256(raw_data)', id]];
-    if (meta && meta.tx) {
-      if (meta.tx.txID && meta.tx.txID !== id) rows.push(['WARNING', 'Computed TxID differs from the one the server reported']);
-      rows.push(['Result', (meta.tx.ret && meta.tx.ret[0] && meta.tx.ret[0].contractRet) || 'unknown'], ['Signatures', String((meta.tx.signature || []).length)]);
-    }
-    const i = meta && meta.inf;
-    if (i && i.id) rows.push(['Block', String(i.blockNumber)], ['Block time', fmtTime((i.blockTimeStamp || 0) / 1000)], ['Fee paid', ((i.fee || 0) / 1e6) + ' TRX'], ['Energy used', String((i.receipt && i.receipt.energy_usage_total) || 0)], ['Bandwidth used', String((i.receipt && i.receipt.net_usage) || 0)]);
-    show('<h2>Tron transaction</h2>' + kv(rows) + note('Tron signs SHA-256 of the raw_data bytes, so the TxID can be recomputed locally from the hex alone.'));
-  }
-  async function tronHash(s) {
-    const id = s.replace(/^0x/i, '').toLowerCase(), post = p => jget('https://api.trongrid.io/wallet/' + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: id }) });
-    const [tx, inf] = await Promise.all([post('gettransactionbyid'), post('gettransactioninfobyid').catch(() => null)]);
-    if (!tx || !tx.raw_data_hex) throw new Error('not found on Tron');
-    window.fetchedRawHex = tx.raw_data_hex; await showTron(h2b(tx.raw_data_hex), { tx, inf });
-  }
-  async function tronWallet(a) {
-    const T = 'https://api.trongrid.io/v1/accounts/' + a;
-    const [acc, txs, tt] = await Promise.all([jget(T), jget(T + '/transactions?limit=20').catch(() => null), jget(T + '/transactions/trc20?limit=20').catch(() => null)]);
-    const d = acc.data && acc.data[0];
-    if (!d) return show('<h2>Tron wallet</h2>' + kv([['Status', 'Not activated on-chain (has never received TRX or tokens)']]));
-    const norm = async x => !x ? '—' : /^41[0-9a-f]{40}$/i.test(x) ? tronB58(h2b(x)) : x;
-    const KNOWN = { TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t: ['USDT', 6] };
-    const op = d.owner_permission, keysN = op && op.keys ? op.keys.length : 1;
-    const bal = (d.trc20 || []).slice(0, 8).map(o => { const [c, v] = Object.entries(o)[0]; const k = KNOWN[c]; return k ? `${k[0]}: ${(Number(v) / 10 ** k[1]).toLocaleString()}` : `${c}: ${v} (raw units)`; });
-    const rows = [];
-    for (const t of (txs && txs.data) || []) {
-      const c = t.raw_data.contract[0], v = c.parameter.value;
-      const from = await norm(v.owner_address), to = await norm(v.to_address || v.contract_address);
-      rows.push([txLink(t.txID, 'tron'), c.type.replace('Contract', ''), from === a ? 'out' : 'in', v.amount != null ? (v.amount / 1e6) + ' TRX' : (v.call_value ? v.call_value / 1e6 + ' TRX' : '—'), to === a ? 'self/this wallet' : to, (t.ret && t.ret[0] && t.ret[0].contractRet) || '', fmtTime(t.block_timestamp / 1000)]);
-    }
-    const flows = {}, trows = ((tt && tt.data) || []).map(t => {
-      const dec = Number(t.token_info.decimals), amt = Number(t.value) / 10 ** dec, out = t.from === a, sym = t.token_info.symbol;
-      flows[sym] = flows[sym] || { in: 0, out: 0 }; flows[sym][out ? 'out' : 'in'] += amt;
-      return [txLink(t.transaction_id, 'tron'), sym, out ? 'out' : 'in', amt.toLocaleString(undefined, { maximumFractionDigits: 6 }), out ? t.to : t.from, fmtTime(t.block_timestamp / 1000)];
-    });
-    show('<h2>Tron wallet</h2>' + kv([
-      ['Address', a], ['TRX balance', ((d.balance || 0) / 1e6).toLocaleString() + ' TRX'],
-      ['Created', fmtTime((d.create_time || 0) / 1000)], ['Last operation', fmtTime((d.latest_opration_time || 0) / 1000)],
-      ['Key setup', keysN > 1 ? `${op.threshold}-of-${keysN} multisig` : 'single key'],
-      ['Token balances (TRC20)', bal.length ? bal.join('  ·  ') : 'none'],
-      Object.keys(flows).length ? ['Net flow in last 20 token transfers', Object.entries(flows).map(([s, f]) => `${s}: +${f.in.toLocaleString()} / -${f.out.toLocaleString()}`).join('  ·  ')] : null
-    ]) + sub('Recent TRX / contract transactions') + (rows.length ? tbl(['TxID', 'Type', 'Dir', 'Value', 'Counterparty / contract', 'Result', 'Time'], rows) : note('none returned')) + sub('Recent TRC20 transfers') + (trows.length ? tbl(['TxID', 'Token', 'Dir', 'Amount', 'Counterparty', 'Time'], trows) : note('none returned')) + note('Click a TxID to decode it. Public TronGrid is rate-limited; if lists are empty, retry in a few seconds.'));
-  }
+  /* ---------- URL sync ---------- */
+  const isSample = v => { try { return Object.values(SAMPLES).includes(v); } catch (e) { return false; } };
+  const syncUrl = () => { try { const v = $('hexInput').value.trim(); history.replaceState(null, '', isSample(v) ? location.pathname : shareLink()); } catch (e) { } };
 
-  // ---------- Solana ----------
-  const SOLRPC = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'];
-  const sc = (m, p) => rpc(SOLRPC, m, p, 'application/json');
-  const SYS = '11111111111111111111111111111111', TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', TOKEN22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', CB = 'ComputeBudget111111111111111111111111111111', MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
-  const SOLPROG = { [SYS]: 'System Program', [TOKEN]: 'SPL Token', [TOKEN22]: 'Token-2022', ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL: 'Associated Token Account', [CB]: 'Compute Budget', [MEMO]: 'Memo' };
-  const u64 = (d, p) => { let v = 0n; for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(d[p + i]); return v; };
-  const u32 = (d, p) => (d[p] | d[p + 1] << 8 | d[p + 2] << 16 | d[p + 3] << 24) >>> 0;
-  function describeIx(prog, d) {
-    if (prog === SYS && d.length === 12 && u32(d, 0) === 2) return `Transfer ${Number(u64(d, 4)) / 1e9} SOL`;
-    if ((prog === TOKEN || prog === TOKEN22) && d[0] === 3 && d.length === 9) return `Token Transfer, ${u64(d, 1)} raw units`;
-    if ((prog === TOKEN || prog === TOKEN22) && d[0] === 12 && d.length === 10) return `Token TransferChecked, ${u64(d, 1)} raw units, ${d[9]} decimals`;
-    if (prog === CB && d[0] === 2 && d.length === 5) return `Set compute unit limit: ${u32(d, 1)}`;
-    if (prog === CB && d[0] === 3 && d.length === 9) return `Set compute unit price: ${u64(d, 1)} micro-lamports per CU (priority fee)`;
-    if (prog === MEMO) return 'Memo: ' + esc(new TextDecoder().decode(d));
-    return d.length ? '0x' + b2h(d) : '(empty)';
-  }
-  function solDecode(b) {
-    const S = [], keys = []; let o = 0;
-    const add = (label, value, len, color) => { if (o + len > b.length) throw new Error('Unexpected end of Solana tx while reading ' + label); S.push({ id: S.length, label, value, start: o, end: o + len, color }); o += len; };
-    const cu = (label, color) => { const r = leb(b, o); add(label, String(r.v), r.n, color); return Number(r.v); };
-    const nSig = cu('Signature Count', C.ver);
-    for (let i = 0; i < nSig; i++) add(`Signature #${i}`, b58enc(b.slice(o, o + 64)), 64, C.wit);
-    let ver = 'legacy';
-    if (b[o] & 0x80) { ver = 'v' + (b[o] & 0x7f); add('Message Version', ver, 1, C.flag); }
-    const nReq = b[o], roS = b[o + 1], roU = b[o + 2];
-    add('Message Header', `${nReq} signer(s) · ${roS} read-only signer(s) · ${roU} read-only non-signer(s)`, 3, C.ver);
-    const nKeys = cu('Account Count', C.in);
-    for (let i = 0; i < nKeys; i++) {
-      const k = b58enc(b.slice(o, o + 32)); keys.push(k);
-      const signer = i < nReq, writable = signer ? i < nReq - roS : i < nKeys - roU;
-      add(`Account #${i}`, `${k} (${signer ? 'signer' : 'non-signer'}, ${writable ? 'writable' : 'read-only'}${i === 0 ? ', fee payer' : ''})`, 32, C.in);
-    }
-    add('Recent Blockhash', b58enc(b.slice(o, o + 32)), 32, C.lock);
-    const nIx = cu('Instruction Count', C.out);
-    for (let i = 0; i < nIx; i++) {
-      const prog = keys[b[o]];
-      add(`Instruction #${i} Program`, `${prog || 'lookup-table account'}${SOLPROG[prog] ? ' (' + SOLPROG[prog] + ')' : ''}`, 1, C.out);
-      const na = cu(`Instruction #${i} Account Count`, C.out);
-      add(`Instruction #${i} Account Indices`, Array.from(b.slice(o, o + na)).map(x => keys[x] ? keys[x].slice(0, 6) + '…' : 'lookup#' + (x - nKeys)).join(', ') || '(none)', na, C.out);
-      const dl = cu(`Instruction #${i} Data Length`, C.out);
-      add(`Instruction #${i} Data`, describeIx(prog, b.slice(o, o + dl)), dl, C.out);
-    }
-    if (ver !== 'legacy') {
-      const nl = cu('Address Table Lookup Count', C.wit);
-      for (let i = 0; i < nl; i++) {
-        add(`Lookup Table #${i}`, b58enc(b.slice(o, o + 32)), 32, C.wit);
-        const w = cu(`Lookup #${i} Writable Count`, C.wit); add(`Lookup #${i} Writable Indices`, Array.from(b.slice(o, o + w)).join(', ') || '(none)', w, C.wit);
-        const r = cu(`Lookup #${i} Read-only Count`, C.wit); add(`Lookup #${i} Read-only Indices`, Array.from(b.slice(o, o + r)).join(', ') || '(none)', r, C.wit);
-      }
-    }
-    if (o < b.length) add('Trailing Bytes', b2h(b.slice(o)), b.length - o, C.mut);
-    return { segs: S, keys };
-  }
-  function showSol(b, r) {
-    const d = solDecode(b); renderResults(b, d.segs); $('outputGrid').style.display = 'grid';
-    if (!r) return show('<h2>Solana transaction</h2>' + note('Decoded from raw bytes only. Paste the signature to also see fee, status and balance changes.'));
-    const m = r.meta || {}, nm = i => d.keys[i] ? d.keys[i] : 'lookup-table account #' + (i - d.keys.length);
-    const ch = [];
-    (m.postBalances || []).forEach((p, i) => { const dl = p - (m.preBalances || [])[i]; if (dl) ch.push([nm(i), (dl > 0 ? '+' : '') + (dl / 1e9).toFixed(9) + ' SOL']); });
-    const tk = [], pre = m.preTokenBalances || [];
-    (m.postTokenBalances || []).forEach(p => { const q = pre.find(x => x.accountIndex === p.accountIndex && x.mint === p.mint), dl = Number(p.uiTokenAmount.uiAmountString) - Number(q ? q.uiTokenAmount.uiAmountString : 0); if (dl) tk.push([p.owner || nm(p.accountIndex), p.mint, (dl > 0 ? '+' : '') + dl]); });
-    show('<h2>Solana transaction</h2>' + kv([
-      ['Status', m.err ? 'Failed: ' + JSON.stringify(m.err) : 'Success'], ['Slot', String(r.slot)], ['Block time', fmtTime(r.blockTime)],
-      ['Fee', ((m.fee || 0) / 1e9) + ' SOL'], ['Compute units used', m.computeUnitsConsumed != null ? String(m.computeUnitsConsumed) : '—'], ['Fee payer', d.keys[0]]
-    ]) + sub('SOL balance changes') + (ch.length ? tbl(['Account', 'Change'], ch) : note('none')) + (tk.length ? sub('Token balance changes') + tbl(['Owner', 'Mint', 'Change'], tk) : ''));
-  }
-  async function solHash(sig) {
-    const r = await sc('getTransaction', [sig, { encoding: 'base64', maxSupportedTransactionVersion: 0 }]);
-    if (!r) throw new Error('Solana transaction not found (wrong signature, or the public RPC no longer keeps that old history)');
-    const b = Uint8Array.from(atob(r.transaction[0]), c => c.charCodeAt(0)); window.fetchedRawHex = b2h(b); showSol(b, r);
-  }
-  async function solWallet(a) {
-    const [bal, acc, sigs, toks] = await Promise.all([sc('getBalance', [a]), sc('getAccountInfo', [a, { encoding: 'base64', dataSlice: { offset: 0, length: 0 } }]), sc('getSignaturesForAddress', [a, { limit: 25 }]), sc('getTokenAccountsByOwner', [a, { programId: TOKEN }, { encoding: 'jsonParsed' }]).catch(() => null)]);
-    const v = acc && acc.value, tv = toks && toks.value;
-    const kind = !v ? 'No account on-chain (never funded, or closed)' : v.executable ? 'Executable program' : v.owner === SYS ? 'Normal wallet (System-owned)' : 'Data account owned by program ' + v.owner;
-    const failed = sigs.filter(s => s.err).length, n = sigs.length, span = n > 1 && sigs[0].blockTime && sigs[n - 1].blockTime ? sigs[0].blockTime - sigs[n - 1].blockTime : 0;
-    show('<h2>Solana wallet</h2>' + kv([
-      ['Address', a], ['SOL balance', (bal.value / 1e9).toLocaleString(undefined, { maximumFractionDigits: 9 }) + ' SOL'], ['Account type', kind],
-      ['SPL token accounts', tv ? `${tv.length} (${tv.filter(t => t.account.data.parsed.info.tokenAmount.amount !== '0').length} with a balance)` : 'unavailable'],
-      ['Recent activity', n ? `${n} latest signatures${n === 25 ? ' (more history exists)' : ''}, ${failed} failed${span > 0 ? `, about ${((n - 1) / span * 86400).toFixed(1)} tx/day recently` : ''}` : 'no transactions'],
-      n ? ['Latest / oldest shown', `${fmtTime(sigs[0].blockTime)}  /  ${fmtTime(sigs[n - 1].blockTime)}`] : null
-    ]) + sub('Recent transactions') + (n ? tbl(['Signature', 'Time', 'Status', 'Slot'], sigs.map(s => [txLink(s.signature, 'sol'), fmtTime(s.blockTime), s.err ? 'failed' : (s.confirmationStatus || 'ok'), String(s.slot)])) : note('none')) + note('Click a signature to decode it. Public RPCs are rate-limited and only keep recent history.'));
-  }
-
-  // ---------- Monero ----------
-  const RCT = ['Null (coinbase)', 'Full', 'Simple', 'Bulletproof', 'Bulletproof v2', 'CLSAG', 'Bulletproof+'];
-  function xmrDecode(b) {
-    const S = [], F = { inputs: [], outputs: [] }; let o = 0;
-    const add = (label, value, len, color) => { if (o + len > b.length) throw new Error('Unexpected end of Monero tx while reading ' + label); S.push({ id: S.length, label, value, start: o, end: o + len, color }); o += len; };
-    const vi = (label, color, fmt) => { const r = leb(b, o); add(label, fmt ? fmt(r.v) : String(r.v), r.n, color); return r.v; };
-    F.version = Number(vi('Version', C.ver));
-    if (F.version !== 1 && F.version !== 2) throw new Error('Not a Monero transaction (version ' + F.version + ')');
-    F.unlock = vi('Unlock Time', C.lock, v => v === 0n ? '0 (spendable normally)' : String(v));
-    const nIn = Number(vi('Input Count', C.in));
-    if (!nIn || nIn > 256) throw new Error('Implausible Monero input count: ' + nIn);
-    for (let i = 0; i < nIn; i++) {
-      const t = b[o];
-      if (t === 0xff) { add(`Input #${i} Type`, '0xff coinbase (miner reward)', 1, C.in); F.inputs.push({ coinbase: true, height: vi(`Input #${i} Block Height`, C.in) }); continue; }
-      if (t !== 0x02) throw new Error(`Unknown Monero input type 0x${(t || 0).toString(16)} at byte ${o}`);
-      add(`Input #${i} Type`, '0x02 (spend, hidden in a ring)', 1, C.in);
-      vi(`Input #${i} Amount`, C.in, v => v === 0n ? '0 (hidden, RingCT)' : v + ' piconero (pre-RingCT, visible!)');
-      const ringN = Number(vi(`Input #${i} Ring Size`, C.in, v => `${v} members (1 real + ${v - 1n} decoys)`));
-      if (ringN > 1000) throw new Error('Implausible ring size');
-      const st = o, abs = []; let cum = 0n;
-      for (let k = 0; k < ringN; k++) { const r = leb(b, o); o += r.n; cum += r.v; abs.push(cum); }
-      S.push({ id: S.length, label: `Input #${i} Ring Member Indices`, value: abs.join(', ') + '  (global output indices, decoded from relative offsets)', start: st, end: o, color: C.in });
-      const ki = b2h(b.slice(o, o + 32)); add(`Input #${i} Key Image`, ki, 32, C.in);
-      F.inputs.push({ ringN, abs, keyImage: ki });
-    }
-    const nOut = Number(vi('Output Count', C.out));
-    for (let i = 0; i < nOut; i++) {
-      vi(`Output #${i} Amount`, C.out, v => v === 0n ? '0 (hidden, RingCT)' : v + ' piconero (visible!)');
-      const t = b[o]; if (t !== 2 && t !== 3) throw new Error(`Unknown Monero output type 0x${(t || 0).toString(16)} at byte ${o}`);
-      add(`Output #${i} Type`, t === 3 ? '0x03 (one-time key + view tag)' : '0x02 (one-time key)', 1, C.out);
-      add(`Output #${i} One-time Public Key (stealth)`, b2h(b.slice(o, o + 32)), 32, C.out);
-      let vt = null; if (t === 3) { vt = b[o]; add(`Output #${i} View Tag`, '0x' + b2h([vt]), 1, C.out); }
-      F.outputs.push({ vt });
-    }
-    const exLen = Number(vi('Extra Length', C.flag));
-    if (o + exLen > b.length) throw new Error('Extra field runs past the end of the data');
-    const ex = b.slice(o, o + exLen), tags = []; let p = 0;
-    try {
-      while (p < ex.length) {
-        const tg = ex[p++];
-        if (tg === 0) { continue; }
-        else if (tg === 1) { F.txPub = b2h(ex.slice(p, p + 32)); p += 32; tags.push('tx public key R'); }
-        else if (tg === 2) { const r = leb(ex, p); p += r.n; const nl = Number(r.v), nc = ex.slice(p, p + nl); p += nl; if (nc[0] === 1 && nl === 9) { F.pid = 'encrypted'; tags.push('encrypted payment ID (8 bytes)'); } else if (nc[0] === 0 && nl === 33) { F.pid = 'plain'; tags.push('UNENCRYPTED payment ID (32 bytes)'); } else tags.push(`nonce (${nl} bytes)`); }
-        else if (tg === 4) { const r = leb(ex, p); p += r.n; F.addPub = Number(r.v); p += 32 * F.addPub; tags.push(`${r.v} additional tx public key(s)`); }
-        else { tags.push('unknown tag 0x' + tg.toString(16) + ' (stopped parsing)'); break; }
-      }
-    } catch (e) { tags.push('(unparsed remainder)'); }
-    F.extraLen = exLen; add('Extra', tags.join(' · ') || '(empty)', exLen, C.flag);
-    if (F.version >= 2) {
-      const t = b[o]; F.rct = t;
-      add('RingCT Type', `${t} (${RCT[t] || 'unknown'})`, 1, C.wit);
-      if (t !== 0) {
-        F.fee = vi('Transaction Fee (plaintext)', C.wit, v => `${v} piconero (${(Number(v) / 1e12).toFixed(12)} XMR)`);
-        if (t === 2) add('Pseudo Commitments', `${nIn} × 32 bytes`, 32 * nIn, C.wit);
-        const es = (t === 4 || t === 5 || t === 6) ? 8 : 64;
-        add('ECDH Info (encrypted amounts)', `${nOut} × ${es} bytes`, es * nOut, C.wit);
-        add('Output Commitments (Pedersen)', `${nOut} × 32 bytes`, 32 * nOut, C.wit);
-      }
-    }
-    if (o < b.length) { F.prunable = b.length - o; add(F.version >= 2 ? 'Prunable: range proofs, ring signatures, pseudo-outs' : 'Ring signatures (v1)', `${F.prunable} bytes`, F.prunable, C.flag); }
-    return { segs: S, F };
-  }
-  function xmrPanel(F, size) {
-    const rings = F.inputs.filter(i => !i.coinbase), nOut = F.outputs.length;
-    const key = s => esc(s.slice(0, 20)) + '…';
-    const vis = [
-      ['Shape', `${F.inputs.length} input(s), ${nOut} output(s)${nOut === 2 ? '. The standard "payment + change" shape: a fingerprint of normal wallet behaviour.' : ''}`],
-      rings.length ? ['Ring size', `${[...new Set(rings.map(i => i.ringN))].join(', ')}. The real sender is one of these candidates. All candidates (and their histories) are public.`] : null,
-      rings.length ? ['Ring spread', H(rings.map((i, n) => `Input #${n}: indices ${i.abs[0]} … ${i.abs[i.abs.length - 1]}. Youngest member: ${i.abs[i.abs.length - 1]}`).join('<br>') + '<br><span style="color:var(--muted)">Published research ("guess the newest member") showed the youngest ring member is statistically over-represented as the real spend. Newer decoy selection reduced but did not eliminate that bias.</span>')] : null,
-      rings.length ? ['Key images', H(rings.map(i => key(i.keyImage)).join('<br>') + '<br><span style="color:var(--muted)">One per spent output; reveals "this output is now spent", not who spent it.</span>')] : null,
-      F.fee != null ? ['Fee (plaintext)', `${(Number(F.fee) / 1e12).toFixed(12)} XMR${size ? ` ≈ ${Math.round(Number(F.fee) / size).toLocaleString()} piconero/byte. Wallet software and priority choices leave characteristic fee patterns.` : ''}`] : null,
-      ['Output keys', `${nOut} one-time (stealth) key(s). They don't map to any address without the recipient's view key.`],
-      F.outputs.some(o => o.vt != null) ? ['View tags', 'Present: 1 byte per output so wallets can skip ~255/256 of outputs when scanning. Reveals nothing usable about the recipient by itself.'] : null,
-      F.txPub ? ['Tx public key R', F.txPub] : null,
-      F.addPub ? ['Additional tx keys', `${F.addPub}: the sender paid at least one subaddress (one extra key per output).`] : null,
-      F.pid ? ['Payment ID', F.pid === 'plain' ? 'UNENCRYPTED payment ID: ties this tx to an invoice or service (deprecated).' : 'Encrypted 8-byte payment ID (wallets add a dummy one to 2-output txs so they blend in).'] : null,
-      F.unlock !== 0n ? ['Unlock time', String(F.unlock) + ': unusual, so it stands out.'] : null,
-      ['Tx format', `v${F.version}${F.rct != null ? ', RingCT ' + (RCT[F.rct] || F.rct) : ''}, ${size} bytes, ${F.extraLen} extra bytes. Narrows the wallet version era.`],
-      ['Not in the bytes, still observable', 'Block time, mempool arrival time, and the broadcasting node\'s IP address (mitigated by Dandelion++, Tor or I2P).']
-    ];
-    const hid = [
-      ['Amounts', 'Hidden in Pedersen commitments with range proofs. Only the fee is plaintext.'],
-      ['Recipient address', 'Never on-chain; only a one-time stealth key per output.'],
-      ['Which input is real', 'Hidden among the ring decoys (but see "Ring spread").'],
-      ['Sender identity / balance / history', 'No address exists to look up; wallet balances are not visible on-chain.']
-    ];
-    return '<h2>Monero: what an observer can see vs. what is hidden</h2>' + sub('Visible on-chain') + kv(vis) + sub('Hidden') + kv(hid) + note('Fair summary: Monero hides amounts, receivers and the exact sender by default, which Bitcoin, Ethereum, Tron and Solana do not. But the sender anonymity set is only the ring (16 today), and the metadata above is public, so analysts get statistical hints, not a direct readout. The trade-off is probabilistic privacy, not absolute.');
-  }
-  function showXmr(b) { const { segs, F } = xmrDecode(b); renderResults(b, segs); $('outputGrid').style.display = 'grid'; show(xmrPanel(F, b.length)); }
-  async function xmrHash(s) {
-    const h = s.replace(/^0x/i, '').toLowerCase(), errs = []; let hex = null;
-    try { const j = await jget(`https://xmrchain.net/api/rawtransaction/${h}`); hex = j && j.data && j.data.tx_hex; if (!hex) errs.push('xmrchain.net: not found'); } catch (e) { errs.push('xmrchain.net: ' + e.message); }
-    if (!hex) { try { const j = await jget('https://xmr-node.cakewallet.com:18081/get_transactions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ txs_hashes: [h], decode_as_json: false }) }); hex = j.txs && j.txs[0] && j.txs[0].as_hex; if (!hex) errs.push('cakewallet node: not found'); } catch (e) { errs.push('cakewallet node: ' + e.message); } }
-    if (!hex) throw new Error('lookup failed (' + errs.join(' · ') + '). Browsers can only reach Monero explorers or nodes that allow CORS, so paste the raw tx hex instead');
-    window.fetchedRawHex = hex; showXmr(h2b(hex));
-  }
-  const xmrB58 = s => {
-    const SZ = [0, 2, 3, 5, 6, 7, 9, 10, 11], out = [];
-    for (let i = 0; i < s.length; i += 11) {
-      const blk = s.slice(i, i + 11), bl = SZ.indexOf(blk.length); if (bl < 0) throw new Error('Bad Monero address length');
-      let n = 0n; for (const c of blk) { const d = B58.indexOf(c); if (d < 0) throw new Error('Invalid base58 character'); n = n * 58n + BigInt(d); }
-      const bytes = []; for (let k = 0; k < bl; k++) { bytes.unshift(Number(n & 0xffn)); n >>= 8n; } out.push(...bytes);
-    }
-    return Uint8Array.from(out);
-  };
-  function xmrAddress(a) {
-    const d = xmrB58(a), integ = d.length === 77;
-    const NET = { 18: 'Mainnet, standard address', 19: 'Mainnet, integrated address', 42: 'Mainnet, subaddress', 53: 'Testnet, standard', 54: 'Testnet, integrated', 63: 'Testnet, subaddress', 24: 'Stagenet, standard', 25: 'Stagenet, integrated', 36: 'Stagenet, subaddress' };
-    show('<h2>Monero address</h2>' + kv([
-      ['Type', NET[d[0]] || 'unknown network byte ' + d[0]], ['Public spend key', b2h(d.slice(1, 33))], ['Public view key', b2h(d.slice(33, 65))],
-      integ ? ['Embedded payment ID', b2h(d.slice(65, 73))] : null,
-      ['Checksum (4 bytes)', b2h(d.slice(-4)) + ' (not verified here; that needs Keccak-256)']
-    ]) + sub('Wallet analysis') + kv([
-      ['Balance, history, counterparties', 'Not available to anyone. Monero outputs go to one-time stealth keys, so nothing on-chain is tied to this address.'],
-      ['Who can see incoming payments', 'Only someone holding the private view key (they can scan the chain for outputs addressed to it).'],
-      ['Who can see outgoing payments', 'Even with the view key, spends are not identifiable on their own; the private spend key or exported key images are needed.']
-    ]) + note('This is the one chain here where "paste an address, see its activity" is deliberately impossible. To inspect a payment, paste a tx hash or raw tx hex instead.'));
-  }
-
-  // ---------- Bitcoin + EVM wallet ----------
-  async function btcWallet(a) {
-    let info, txs, last;
-    for (const u of ['https://mempool.space/api', 'https://blockstream.info/api']) { try { [info, txs] = await Promise.all([jget(`${u}/address/${a}`), jget(`${u}/address/${a}/txs`)]); break; } catch (e) { last = e; } }
-    if (!info) throw new Error('Bitcoin address lookup failed: ' + (last && last.message));
-    const c = info.chain_stats, m = info.mempool_stats, f = s => (s / 1e8).toFixed(8) + ' BTC';
-    const recv = c.funded_txo_sum + m.funded_txo_sum, sent = c.spent_txo_sum + m.spent_txo_sum, nTx = c.tx_count + m.tx_count, funded = c.funded_txo_count + m.funded_txo_count, utxos = funded - c.spent_txo_count - m.spent_txo_count;
-    const typ = /^bc1p/i.test(a) ? 'P2TR (Taproot)' : /^bc1q/i.test(a) ? (a.length > 50 ? 'P2WSH (SegWit script hash)' : 'P2WPKH (native SegWit)') : a[0] === '3' ? 'P2SH (wrapped SegWit or multisig)' : 'P2PKH (legacy)';
-    const cp = {}, rows = [];
-    for (const t of txs) {
-      const inn = t.vin.reduce((s, v) => s + (v.prevout && v.prevout.scriptpubkey_address === a ? v.prevout.value : 0), 0);
-      const out = t.vout.reduce((s, v) => s + (v.scriptpubkey_address === a ? v.value : 0), 0);
-      (inn ? t.vout.map(v => v.scriptpubkey_address) : t.vin.map(v => v.prevout && v.prevout.scriptpubkey_address)).forEach(x => { if (x && x !== a) cp[x] = (cp[x] || 0) + 1; });
-      const net = out - inn;
-      rows.push([txLink(t.txid, 'btc'), inn ? (out ? 'sent (change back to self)' : 'sent') : 'received', (net >= 0 ? '+' : '') + (net / 1e8).toFixed(8), t.status.confirmed ? fmtTime(t.status.block_time) : 'unconfirmed', `${t.vin.length} in / ${t.vout.length} out`]);
-    }
-    const top = Object.entries(cp).sort((x, y) => y[1] - x[1]).slice(0, 5);
-    show('<h2>Bitcoin wallet</h2>' + kv([
-      ['Address type', typ], ['Balance', f(recv - sent)], ['Total received', f(recv)], ['Total sent', f(sent)], ['Transactions', String(nTx)], ['Unspent outputs (UTXOs)', String(utxos)],
-      ['Address reuse', funded > 1 ? `Yes: funded ${funded} separate times. Reuse lets anyone link all of those payments to one owner.` : 'No (funded once)'],
-      ['Activity profile', nTx === 0 ? 'No history' : nTx > 5000 ? 'Very high volume: likely an exchange, pool or payment service (heuristic)' : sent === 0 ? 'Receive-only so far (never spent)' : 'Normal wallet-like activity'],
-      ['History shown', txs.length >= nTx ? 'complete' : `latest ${txs.length} of ${nTx}`],
-      ['Top counterparties (in shown txs)', top.length ? H(top.map(([x, n]) => `${esc(x)} ×${n}`).join('<br>')) : 'none']
-    ]) + sub('Recent transactions') + (rows.length ? tbl(['TxID', 'Direction', 'Net effect', 'Time', 'Shape'], rows) : note('none')) + note('Click a TxID to decode it. Net effect includes the miner fee when this address paid it.'));
-  }
-  async function evmWallet(a) {
-    const res = await Promise.all([1, 56].map(async id => {
-      const c = EVM[id];
-      try {
-        const [bal, n, code] = await Promise.all([rpc(c.rpcs, 'eth_getBalance', [a, 'latest']), rpc(c.rpcs, 'eth_getTransactionCount', [a, 'latest']), rpc(c.rpcs, 'eth_getCode', [a, 'latest'])]);
-        return { c, row: [c.name, (Number(BigInt(bal)) / 1e18).toFixed(6) + ' ' + c.sym, String(parseInt(n, 16)), code && code !== '0x' ? 'Contract' : 'EOA (normal wallet)'], nonce: parseInt(n, 16) };
-      } catch (e) { return { c, row: [c.name, 'lookup failed: ' + e.message, '—', '—'], nonce: 0 }; }
-    }));
-    let bs = null;
-    try { const [ctr, tx] = await Promise.all([jget(`https://eth.blockscout.com/api/v2/addresses/${a}/counters`), jget(`https://eth.blockscout.com/api/v2/addresses/${a}/transactions`)]); bs = { ctr, items: (tx.items || []).slice(0, 15) }; } catch (e) { /* optional */ }
-    const both = res.every(r => r.nonce > 0), low = a.toLowerCase();
-    show('<h2>EVM wallet (Ethereum + BNB Smart Chain)</h2>' + tbl(['Chain', 'Balance', 'Txs sent (nonce)', 'Type'], res.map(r => r.row)) + kv([
-      ['Cross-chain footprint', both ? 'Has sent transactions on BOTH chains. The same key controls the same address everywhere, so that activity is publicly linkable.' : 'Sent transactions on at most one of the two chains checked.'],
-      bs ? ['Ethereum totals (Blockscout)', `${bs.ctr.transactions_count} transactions, ${bs.ctr.token_transfers_count} token transfers`] : null
-    ]) + (bs ? sub('Recent Ethereum transactions') + tbl(['Tx', 'Dir', 'Value', 'Method', 'Time'], bs.items.map(t => [txLink(t.hash, 'eth'), t.from && t.from.hash.toLowerCase() === low ? 'out' : 'in', (Number(BigInt(t.value)) / 1e18).toFixed(6) + ' ETH', t.method || 'transfer', (t.timestamp || '').replace('T', ' ').slice(0, 19)])) : '') + note('The nonce counts transactions this address has SENT. Plain RPC cannot list incoming transfers or BSC history; that needs an indexer. History shown comes from Blockscout (Ethereum only) when reachable.'));
-  }
-
-  // ---------- routing ----------
-  const looksXmr = b => b.length > 60 && (b[0] === 1 || b[0] === 2) && b[1] < 0x80 && b[2] > 0 && b[2] < 0x80 && (b[3] === 2 || b[3] === 0xff);
-  async function classify(s, sel) {
-    if (!s) return { t: 'base' };
-    if (/^0x[0-9a-f]{40}$/i.test(s)) return { t: 'w-evm' };
-    if (/^(0x)?[0-9a-f]{64}$/i.test(s)) {
-      if (/^0x/i.test(s) || sel === 'eth' || sel === 'bsc') return { t: 'evm-hash' };
-      if (sel === 'tron') return { t: 'tron-hash' };
-      if (sel === 'xmr') return { t: 'xmr-hash' };
-      return { t: 'base', fallback: sel === 'auto' };
-    }
-    if (s.length >= 80 && /^(0x)?([0-9a-f]{2})+$/i.test(s)) {
-      const b = h2b(s.replace(/^0x/i, ''));
-      if (sel === 'xmr' || (sel === 'auto' && looksXmr(b))) return { t: 'xmr-raw' };
-      if (sel === 'tron' || (sel === 'auto' && b[0] === 0x0a && b[1] === 0x02)) return { t: 'tron-raw' };
-      if (sel === 'sol') return { t: 'sol-raw-hex' };
-      return { t: 'base' };
-    }
-    if (/^[48][1-9A-HJ-NP-Za-km-z]{94}$/.test(s) || /^4[1-9A-HJ-NP-Za-km-z]{105}$/.test(s)) return { t: 'w-xmr' };
-    if (/^bc1[a-z0-9]{20,70}$/i.test(s)) return { t: 'w-btc' };
-    if (/^[1-9A-HJ-NP-Za-km-z]{25,90}$/.test(s)) {
-      const d = b58dec(s);
-      if (d.length === 64) return { t: 'sol-sig' };
-      if (d.length === 32) return { t: 'w-sol' };
-      if (d.length === 25 && await b58chk(d)) { if (d[0] === 0x41 && s[0] === 'T') return { t: 'w-tron' }; if (d[0] === 0 || d[0] === 5) return { t: 'w-btc' }; }
-    }
-    if (/^[A-Za-z0-9+/]{100,}={0,2}$/.test(s)) return { t: 'sol-raw-b64' };
-    return { t: 'base' };
-  }
-
-  const base = window.decodeTx;
+  /* ---------- decodeTx wrapper ---------- */
   window.decodeTx = async function () {
-    const errBox = $('errorBox'), grid = $('outputGrid'), s = $('hexInput').value.replace(/\s+/g, ''), sel = ($('chainSel') || {}).value || 'auto';
-    hide(); window.fetchedRawHex = null;
-    let k; try { k = await classify(s, sel); } catch (e) { k = { t: 'base' }; }
-    if (k.t === 'base') {
-      await base();
-      if (grid.style.display === 'grid') evmInfo(s);
-      else if (k.fallback && errBox.style.display === 'block') {
-        const prev = errBox.textContent, tried = [];
-        for (const [n, fn] of [['Tron', tronHash], ['Monero', xmrHash]]) {
-          try { errBox.style.display = 'none'; await fn(s); return; } catch (e) { tried.push(`${n}: ${e.message}`); }
-        }
-        hide(); grid.style.display = 'none'; errBox.textContent = prev + '  ⟶ Also tried as a hash on other chains. ' + tried.join(' · '); errBox.style.display = 'block';
-      }
-      return;
-    }
-    errBox.style.display = 'none'; grid.style.display = 'none'; if ($('fetchedBox')) $('fetchedBox').style.display = 'none';
-    show('<h2>Working…</h2><div class="field-val">Querying public endpoints…</div>');
+    const my = ++run; state = null; paint(); unpin();
+    const ta = $('hexInput'), sel = $('chainSel'), errBox = $('errorBox'), grid = $('outputGrid');
+    let restore = null;
+    const x = extract(ta.value.trim());
+    if (x && x.error) { grid.style.display = 'none'; errBox.textContent = x.error; errBox.style.display = 'block'; return; }
+    if (x) { ta.value = x.value; if (x.chain && sel) { restore = sel.value; sel.value = x.chain; } }
+    const s = ta.value.replace(/\s+/g, ''); effSel = sel ? sel.value : 'auto';
+    const isH66 = /^0x[0-9a-f]{64}$/i.test(s);
     try {
-      const raw = () => h2b(s.replace(/^0x/i, ''));
-      switch (k.t) {
-        case 'w-btc': await btcWallet(s); break;
-        case 'w-evm': await evmWallet(s); break;
-        case 'w-tron': await tronWallet(s); break;
-        case 'w-sol': await solWallet(s); break;
-        case 'w-xmr': xmrAddress(s); break;
-        case 'evm-hash': await evmHash(s, sel); break;
-        case 'tron-hash': await tronHash(s); break;
-        case 'xmr-hash': await xmrHash(s); break;
-        case 'tron-raw': window.fetchedRawHex = null; await showTron(raw(), null); break;
-        case 'xmr-raw': showXmr(raw()); break;
-        case 'sol-raw-hex': showSol(raw(), null); break;
-        case 'sol-sig': await solHash(s); break;
-        case 'sol-raw-b64': showSol(Uint8Array.from(atob(s), c => c.charCodeAt(0)), null); break;
+      if (sel && sel.value === 'base' && /^(0x)?[0-9a-f]{64}$/i.test(s)) {
+        grid.style.display = 'none'; errBox.style.display = 'none'; const eb = $('extraBox'); if (eb) eb.style.display = 'none';
+        try { await baseLookup(s); } catch (e) { errBox.textContent = 'Auto-fetch failed (' + e.message + '). Check the tx is on Base, or paste the raw hex.'; errBox.style.display = 'block'; }
+      } else {
+        await inner();
+        if (isH66 && sel && sel.value === 'auto' && errBox.style.display === 'block' && grid.style.display !== 'grid') {
+          const prev = errBox.textContent;
+          try { await baseLookup(s); } catch (e) { errBox.textContent = prev + '  ⟶ Also tried Base: ' + e.message.replace(/^Base: /, ''); errBox.style.display = 'block'; }
+        }
       }
-    } catch (e) { hide(); grid.style.display = 'none'; errBox.textContent = e.message; errBox.style.display = 'block'; }
+    } finally { if (restore !== null && sel) sel.value = restore; }
+    if (my !== run) return;
+    if (grid.style.display === 'grid') {
+      syncUrl();
+      if (state && /^[0-9a-f]{64}$/i.test(s) && state.title.startsWith('Bitcoin')) enrichBtc(s, my);
+      else if (state && isH66 && state.cid != null) enrichEvm(s.toLowerCase(), my);
+    }
   };
 
-  // ---------- UI additions ----------
-  if (!$('chainSel')) {
-    const sl = document.createElement('select'); sl.id = 'chainSel';
-    sl.title = 'Chain hint. Only needed for 64-hex hashes, which look identical on Bitcoin, Tron and Monero.';
-    sl.style.cssText = 'background:var(--panel);color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:6px;font-size:.875rem';
-    sl.innerHTML = [['auto', 'Auto-detect chain'], ['btc', 'Bitcoin'], ['eth', 'Ethereum'], ['bsc', 'BNB Smart Chain'], ['tron', 'Tron'], ['sol', 'Solana'], ['xmr', 'Monero']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-    document.querySelector('.controls').appendChild(sl);
-    [['BTC wallet', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'], ['ETH/BSC wallet', '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'], ['Tron wallet', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t']].forEach(([l, v]) => {
-      const bt = document.createElement('button'); bt.textContent = 'Sample: ' + l; bt.onclick = () => { $('hexInput').value = v; window.decodeTx(); }; document.querySelector('.controls').appendChild(bt);
-    });
+  /* ---------- clear, paste, init ---------- */
+  window.clearAll = function () {
+    run++; innerClear(); state = null; paint(); unpin();
+    ['extraBox', 'fetchedBox'].forEach(id => { const e = $(id); if (e) e.style.display = 'none'; });
+    try { history.replaceState(null, '', location.pathname); } catch (e) { }
+  };
+  $('hexInput').addEventListener('paste', () => setTimeout(() => window.decodeTx(), 0));
+  $('hexInput').placeholder = 'Paste a tx hash, explorer link, raw hex, or wallet address…';
+  if ($('chainSel') && ![...$('chainSel').options].some(o => o.value === 'base')) {
+    const o = document.createElement('option'); o.value = 'base'; o.textContent = 'Base'; const bsc = [...$('chainSel').options].find(x => x.value === 'bsc');
+    $('chainSel').insertBefore(o, bsc ? bsc.nextSibling : null);
   }
-  $('hexInput').placeholder = 'Paste a raw tx (hex/base64), a tx hash or signature, or a wallet address. Supports BTC, ETH, BSC, Tron, Solana, Monero.';
-  box().addEventListener('click', e => { const t = e.target.closest('[data-tx]'); if (!t) return; e.preventDefault(); $('chainSel').value = t.dataset.chain || 'auto'; $('hexInput').value = t.dataset.tx; window.decodeTx(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-  window.__chainExt = { b58enc, b58dec, tronB58, b58chk, leb, pbFields, xmrDecode, xmrB58, solDecode, tronDecode, classify, evmChainId };
+  const init = () => {
+    const p = new URLSearchParams(location.search), v = (p.get('tx') || p.get('hex') || '').trim(), c = p.get('chain');
+    if (c && $('chainSel') && [...$('chainSel').options].some(o => o.value === c)) $('chainSel').value = c;
+    if (v) { $('hexInput').value = v; window.decodeTx(); } else loadSample('eth1559');
+  };
+  window.onload = null;                      // the page's old onload would load the SegWit sample over a ?tx= link
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+<script>
+/* ===== Launch-polish block: auto-load, ?tx=/?hex= links, paste-to-decode, URL stripping,
+   plain-English summary + Copy Summary/Link, dynamic legend, tap-to-highlight, Base lookups.
+   Paste AFTER the multi-chain extension block, before the closing body tag. ===== */
+(() => {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const inner = window.decodeTx, innerRender = window.renderResults, innerClear = window.clearAll;
+  let run = 0, state = null, effSel = 'auto', pinned = null;
+ 
+  /* ---------- styles ---------- */
+  const css = document.createElement('style');
+  css.textContent = `
+    #summaryCard{margin-top:16px;border-left:4px solid var(--accent);background:#0b1220}
+    #summaryCard h2{color:var(--accent)}
+    #summaryCard ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+    #summaryCard li{font-size:1rem;line-height:1.45;word-break:break-word;color:var(--text)}
+    #summaryCard li b{color:#fff}
+    #summaryCard li.flag{color:#fda4af}
+    #summaryCard li.ok{color:var(--muted)}
+    .sum-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+    .byte-span.pinned{outline:2px solid #fff;background:rgba(255,255,255,.2)!important}
+    .field-row.pinned{border-color:#fff;background:rgba(255,255,255,.06)}
+    #selBar{position:fixed;left:0;right:0;bottom:0;background:#0b1220;border-top:2px solid var(--accent);padding:10px 16px;font-size:.8rem;display:none;z-index:50;max-height:35vh;overflow:auto;word-break:break-all}
+    #selBar .h{font-family:ui-monospace,monospace;color:var(--muted);margin:4px 0}
+  `;
+  document.head.appendChild(css);
+ 
+  /* ---------- formatting ---------- */
+  const fmtUnits = (n, dec = 18, max = 8) => {
+    const big = BigInt(n), s = big.toString().padStart(dec + 1, '0');
+    const i = s.slice(0, -dec).replace(/\B(?=(\d{3})+(?!\d))/g, ','), f = s.slice(-dec).replace(/0+$/, '').slice(0, max);
+    return big > 0n && !/[1-9]/.test(i + f) ? '<' + (1 / 10 ** max).toFixed(max) : i + (f ? '.' + f : '');
+  };
+  const field = (segs, re) => { const s = segs.find(x => re.test(x.label)); return s ? String(s.value) : null; };
+  const NAMES = { 1: 'Ethereum', 10: 'Optimism', 56: 'BNB Smart Chain', 100: 'Gnosis', 137: 'Polygon', 250: 'Fantom', 324: 'zkSync Era', 8453: 'Base', 42161: 'Arbitrum One', 43114: 'Avalanche C-Chain', 59144: 'Linea', 11155111: 'Sepolia (testnet)' };
+  const SYMS = { 56: 'BNB', 137: 'POL', 250: 'FTM', 43114: 'AVAX', 100: 'xDAI' };
+  const RPCS = { 1: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com', 'https://eth.drpc.org'], 56: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.binance.org', 'https://bsc.drpc.org'], 8453: ['https://base-rpc.publicnode.com', 'https://mainnet.base.org', 'https://base.drpc.org'] };
+  const SEL = { a9059cbb: 'transfer(to, amount)', '095ea7b3': 'approve(spender, amount)', '23b872dd': 'transferFrom(from, to, amount)', '42842e0e': 'NFT safeTransferFrom', b88d4fde: 'NFT safeTransferFrom (with data)', a22cb465: 'setApprovalForAll(operator, approved)', '38ed1739': 'swapExactTokensForTokens (DEX swap)', '7ff36ab5': 'swapExactETHForTokens (DEX swap)', '18cbafe5': 'swapExactTokensForETH (DEX swap)', '3593564c': 'Uniswap Universal Router execute (swap)', '5ae401dc': 'multicall (batched calls)', ac9650d8: 'multicall (batched calls)', '2e1a7d4d': 'withdraw(amount)', d0e30db0: 'deposit() (e.g. wrapping the native coin)', '40c10f19': 'mint(to, amount)', '1249c58b': 'mint()', a0712d68: 'mint(quantity)' };
+ 
+  /* ---------- chain detection, legend, EVM recolor ---------- */
+  const LEG = {
+    btc: [['ver', 'Version'], ['flag', 'SegWit Flag'], ['in', 'Inputs'], ['out', 'Outputs'], ['wit', 'Witness'], ['lock', 'Locktime']],
+    evm: [['flag', 'Type'], ['ver', 'Chain ID'], ['in', 'Nonce · Fees · Gas'], ['out', 'To · Value · Calldata'], ['wit', 'Access List'], ['lock', 'Signature (v, r, s)']],
+    tron: [['ver', 'Block reference'], ['in', 'Wrappers'], ['out', 'Contract call'], ['flag', 'Memo'], ['lock', 'Timing · Fee limit']],
+    sol: [['ver', 'Sig count · Header'], ['wit', 'Signatures · Lookups'], ['in', 'Accounts'], ['lock', 'Blockhash'], ['out', 'Instructions'], ['flag', 'Version']],
+    xmr: [['ver', 'Version'], ['lock', 'Unlock time'], ['in', 'Inputs (rings)'], ['out', 'Outputs'], ['flag', 'Extra'], ['wit', 'RingCT']]
+  };
+  const EVC = { 'ETH Tx Type': 'flag', 'Chain ID': 'ver', 'Nonce': 'in', 'Max Priority Fee (wei)': 'in', 'Max Fee (wei)': 'in', 'Gas Price (wei)': 'in', 'Gas Limit': 'in', 'To Address': 'out', 'Value (wei)': 'out', 'Calldata': 'out', 'Access List': 'wit', v: 'lock', r: 'lock', s: 'lock' };
+  const detect = segs => {
+    const has = re => segs.some(s => re.test(s.label));
+    return has(/^(ETH Tx Type|Gas Limit)$/) ? 'evm' : has(/^Input Count \(VarInt\)$/) ? 'btc' : has(/^(Contract Type|Ref Block Bytes)$/) ? 'tron' : has(/^Signature Count$/) ? 'sol' : has(/^Unlock Time$/) ? 'xmr' : null;
+  };
+  const setLegend = chain => {
+    const l = document.querySelector('.legend'); if (!l || !LEG[chain]) return;
+    l.innerHTML = LEG[chain].map(([c, t]) => `<span><i class="dot" style="background:var(--c-${c})"></i>${t}</span>`).join('');
+  };
+ 
+  /* ---------- tap / click highlight + selection bar ---------- */
+  const bar = () => { let b = $('selBar'); if (!b) { b = document.createElement('div'); b.id = 'selBar'; document.body.appendChild(b); b.addEventListener('click', e => { if (e.target.id === 'selX') unpin(); }); } return b; };
+  const unpin = () => { pinned = null; document.querySelectorAll('.pinned').forEach(x => x.classList.remove('pinned')); bar().style.display = 'none'; };
+  const wireTaps = (segs, bytes) => {
+    unpin();
+    document.querySelectorAll('#hexMap .byte-span, #fieldList .field-row').forEach(el => {
+      el.onclick = () => {
+        const id = +el.dataset.segId, same = pinned === id, seg = segs.find(s => s.id === id);
+        unpin(); if (same || !seg) return;
+        pinned = id;
+        document.querySelectorAll(`[data-seg-id="${id}"]`).forEach(x => x.classList.add('pinned'));
+        const n = seg.end - seg.start, hex = n ? Array.from(bytes.slice(seg.start, seg.end), b => b.toString(16).padStart(2, '0')).join('') : '';
+        const b = bar();
+        b.innerHTML = `<button id="selX" style="float:right;padding:2px 10px">✕</button><b>${esc(seg.label)}</b> · bytes [${seg.start}..${seg.end}) · ${n} byte${n === 1 ? '' : 's'}<div class="h">${esc(hex.length > 300 ? hex.slice(0, 300) + '…' : hex || '(no bytes)')}</div><div>${seg.value}</div>`;
+        b.style.display = 'block';
+      };
+    });
+  };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') unpin(); });
+ 
+  /* ---------- summary card ---------- */
+  const card = () => { let c = $('summaryCard'); if (!c) { c = document.createElement('div'); c.id = 'summaryCard'; c.className = 'card'; c.style.display = 'none'; $('errorBox').after(c); } return c; };
+  const paint = () => {
+    const c = card();
+    if (!state) { c.style.display = 'none'; return; }
+    c.innerHTML = `<h2>Plain-English Summary</h2><ul>${state.rows.map(([k, v]) => `<li><b>${esc(k)}:</b> ${esc(v)}</li>`).join('')}${state.flags.length ? state.flags.map(f => `<li class="flag">⚠️ ${esc(f)}</li>`).join('') : '<li class="ok">✅ Red flags: none spotted (basic heuristics only, not a security audit)</li>'}</ul><div class="sum-actions"><button id="copySum" class="primary">Copy Summary</button><button id="copyLink">Copy Link</button></div>`;
+    c.style.display = 'block';
+  };
+  const setRow = (k, v) => { const r = state.rows.find(x => x[0] === k); if (r) r[1] = v; else state.rows.push([k, v]); };
+  const shareLink = () => {
+    const v = ($('hexInput').value || '').trim();
+    let u; try { u = new URL(location.href); } catch (e) { return ''; }
+    u.hash = ''; u.search = ''; u.searchParams.set(v.length > 120 ? 'hex' : 'tx', v);
+    if (effSel !== 'auto') u.searchParams.set('chain', effSel);
+    return u.toString();
+  };
+  const copy = async (text, btn) => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+      const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select();
+      try { ok = document.execCommand('copy'); } catch (_) { } t.remove();
+    }
+    const o = btn.textContent; btn.textContent = ok ? 'Copied!' : 'Copy failed'; setTimeout(() => { btn.textContent = o; }, 1500);
+  };
+  card().addEventListener('click', e => {
+    if (!state) return;
+    if (e.target.id === 'copySum') {
+      const link = shareLink();
+      copy([`🔍 ${state.title}`, ...state.rows.map(([k, v]) => `• ${k}: ${v}`), ...(state.flags.length ? state.flags.map(f => `⚠️ ${f}`) : ['✅ No red flags spotted (basic checks)']), ...(/^https?:/.test(link) ? ['', '🔗 ' + link] : [])].join('\n'), e.target);
+    } else if (e.target.id === 'copyLink') copy(shareLink() || location.href, e.target);
+  });
+ 
+  /* ---------- per-chain summaries: return { title, rows:[[k,v]], flags:[] } ---------- */
+  function sumBtc(bytes, segs) {
+    const rows = [], flags = [], isSeg = segs.some(s => /^SegWit Marker/.test(s.label));
+    const nIn = parseInt(field(segs, /^Input Count/)) || 0, nOut = parseInt(field(segs, /^Output Count/)) || 0, ver = parseInt(field(segs, /^Version$/));
+    const outs = segs.filter(s => /^Output #\d+ Value$/.test(s.label)).map(s => BigInt(String(s.value).split(' ')[0]));
+    const pks = segs.filter(s => /^Output #\d+ ScriptPubKey$/.test(s.label)).map(s => String(s.value));
+    const kind = h => /^76a914[0-9a-f]{40}88ac$/.test(h) ? 'a legacy address (P2PKH)' : /^a914[0-9a-f]{40}87$/.test(h) ? 'a script-hash address (P2SH)' : /^0014[0-9a-f]{40}$/.test(h) ? 'a SegWit address (P2WPKH)' : /^0020[0-9a-f]{64}$/.test(h) ? 'a SegWit script address (P2WSH)' : /^5120[0-9a-f]{64}$/.test(h) ? 'a Taproot address (P2TR)' : /^6a/.test(h) ? 'OP_RETURN data' : /^(21[0-9a-f]{66}|41[0-9a-f]{130})ac$/.test(h) ? 'a bare public key (P2PK)' : 'a non-standard script';
+    const total = outs.reduce((a, b) => a + b, 0n);
+    rows.push(['Chain', `Bitcoin ${isSeg ? 'SegWit' : 'legacy'} transaction (v${ver}), ${bytes.length} bytes`]);
+    rows.push(['Action', `${nIn} input${nIn === 1 ? '' : 's'} → ${nOut} output${nOut === 1 ? '' : 's'}, ${fmtUnits(total, 8, 8)} BTC total to outputs. ` + outs.slice(0, 4).map((o, i) => `#${i}: ${fmtUnits(o, 8, 8)} BTC to ${kind(pks[i] || '')}`).join('; ') + (outs.length > 4 ? `; +${outs.length - 4} more` : '')]);
+    rows.push(['Fees paid', 'Not stored in the raw tx (fee = inputs − outputs, and inputs only point to earlier txs). Paste the TxID to look it up.']);
+    const seqs = segs.filter(s => /Sequence$/.test(s.label)).map(s => parseInt((String(s.value).slice(2).match(/../g) || ['ff']).reverse().join(''), 16));
+    if (seqs.some(x => x < 0xfffffffe)) flags.push('Signals Replace-By-Fee (RBF): can be replaced by a higher-fee version until it confirms.');
+    const lt = parseInt(field(segs, /^Locktime$/)); if (lt > 0) flags.push(`Locktime is set (${lt}): not valid in a block before that ${lt < 5e8 ? 'height' : 'timestamp'}.`);
+    if (pks.some(p => /^6a/.test(p))) flags.push('Has an OP_RETURN output (arbitrary data embedded on-chain).');
+    if (outs.some((o, i) => !/^6a/.test(pks[i] || '') && o < 546n)) flags.push('Has a dust-sized output (under 546 sats).');
+    if (pks.some(p => kind(p) === 'a non-standard script')) flags.push('Has a non-standard output script.');
+    if (nIn >= 10) flags.push(`Many inputs (${nIn}): typical of a consolidation or a batch.`);
+    if (segs.some(s => /^Trailing/.test(s.label))) flags.push('Has trailing bytes after the locktime (malformed or non-standard).');
+    return { title: 'Bitcoin transaction decoded', rows, flags };
+  }
+  function sumEvm(bytes, segs) {
+    const g = l => { const s = segs.find(x => x.label === l); return s ? String(s.value) : null; };
+    const rows = [], flags = [], typed = bytes[0] <= 3, tb = typed ? bytes[0] : null;
+    let cid = null; try { cid = window.__chainExt.evmChainId(bytes); } catch (e) { }
+    const net = cid == null ? 'Unknown EVM chain (pre-EIP-155 tx)' : NAMES[cid] || `EVM chain ${cid}`, sym = SYMS[cid] || 'ETH';
+    const to = g('To Address'), create = !to || to === '0x0' || to === '0x';
+    const cdRaw = g('Calldata'), data = cdRaw && cdRaw !== '0x0' ? cdRaw.slice(2).toLowerCase() : '';
+    const Val = BigInt(g('Value (wei)') || '0'), gas = BigInt(g('Gas Limit') || '0'), maxFee = BigInt(g('Max Fee (wei)') || g('Gas Price (wei)') || '0'), tip = g('Max Priority Fee (wei)');
+    const TN = { 1: 'EIP-2930', 2: 'EIP-1559', 3: 'EIP-4844' };
+    rows.push(['Chain', `${net}${cid != null ? ` (chain ID ${cid})` : ''} · ${typed ? `${TN[tb] || 'typed'} (type ${tb})` : 'legacy'} transaction · ${bytes.length} bytes`]);
+    const sel4 = data.slice(0, 8), word = i => data.slice(8 + 64 * i, 72 + 64 * i), addr = i => '0x' + word(i).slice(24), amt = i => BigInt('0x' + (word(i) || '0'));
+    const withVal = Val > 0n ? ` and sends ${fmtUnits(Val)} ${sym}` : '';
+    let action;
+    if (create) action = `Deploys a new smart contract (${data.length / 2} bytes of init code)${withVal}`;
+    else if (!data) action = Val > 0n ? `Sends ${fmtUnits(Val)} ${sym} to ${to}` : `Sends 0 ${sym} to ${to} with no data`;
+    else if (sel4 === 'a9059cbb' && data.length >= 136) action = `Token transfer of ${amt(1)} raw units (÷ 10^decimals) to ${addr(0)}, via token contract ${to}${withVal}`;
+    else if (sel4 === '095ea7b3' && data.length >= 136) action = amt(1) === 0n ? `Revokes the token approval for spender ${addr(0)} on contract ${to}` : `Approves ${addr(0)} to spend ${amt(1) >= 2n ** 255n ? 'UNLIMITED' : amt(1) + ' raw units of'} the sender's tokens on contract ${to}`;
+    else if (sel4 === 'a22cb465' && data.length >= 136) action = `${amt(1) ? 'Grants' : 'Revokes'} operator ${addr(0)} control of ALL the sender's NFTs/tokens on contract ${to}`;
+    else if (sel4 === '23b872dd' && data.length >= 200) action = `Moves tokens from ${addr(0)} to ${addr(1)} (${amt(2)} raw units / token ID) on contract ${to}`;
+    else action = `Calls ${SEL[sel4] || 'an unrecognized function (selector 0x' + sel4 + ')'} on contract ${to}${withVal}`;
+    rows.push(['Action', action]);
+    rows.push(['Fees paid', `Not in the raw tx. It can be at most ${fmtUnits(gas * maxFee)} ${sym} (gas limit ${gas} × max ${fmtUnits(maxFee, 9, 3)} gwei${tip ? `, tip cap ${fmtUnits(BigInt(tip), 9, 3)} gwei` : ''}); the real fee is set when mined. Paste the tx hash to see it.`]);
+    if (sel4 === '095ea7b3' && data.length >= 136 && amt(1) >= 2n ** 255n) flags.push(`UNLIMITED token approval: spender ${addr(0)} can move all of that token from the sender's wallet until revoked.`);
+    if (sel4 === 'a22cb465' && data.length >= 136 && amt(1)) flags.push(`setApprovalForAll(true): operator ${addr(0)} can move every token in that collection. Only grant this to marketplaces you trust.`);
+    if (create) flags.push('Contract creation: the code being deployed is in the Calldata field.');
+    if (!create && /^0x0{40}$/.test(to)) flags.push('Recipient is the zero address: funds sent there are burned.');
+    if (!create && data && !SEL[sel4] && Val > 0n) flags.push(`Sends ${sym} to a contract through an unrecognized function. Check the contract before signing anything similar.`);
+    if (cid == null) flags.push('No chain ID in the signature (pre-EIP-155): this tx could be replayed on other chains that share the key.');
+    if (tb === 1 || tb === 3) flags.push(`Type ${tb} transactions have a different field layout than the field names shown below, so treat those names as approximate.`);
+    return { title: `${net} transaction decoded`, rows, flags, cid, sym };
+  }
+  function sumTron(bytes, segs) {
+    const g = re => field(segs, re), rows = [], flags = [];
+    const type = g(/^Contract Type$/) || 'unknown', from = g(/^From/), to = g(/^To$/), amt = g(/^Amount$/), ca = g(/^Contract Address$/), cd = g(/^Call Data$/), fl = g(/^Fee Limit$/), memo = g(/^Memo/);
+    rows.push(['Chain', `Tron · ${type} · ${bytes.length} bytes`]);
+    rows.push(['Action', amt && to ? `Sends ${amt} from ${from} to ${to}` : ca ? `Calls contract ${ca}${cd ? ': ' + cd : ''}${from ? ' (from ' + from + ')' : ''}` : `${type}${from ? ' by ' + from : ''}`]);
+    rows.push(['Fees paid', fl ? `Not in the raw data. Capped at ${fl} (fee limit); Tron burns bandwidth/energy first.` : 'Not in the raw data (paid in bandwidth/energy; depends on the sender\'s resources).']);
+    if (memo) rows.push(['Memo', memo.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')]);
+    if (cd && /unlimited/.test(cd)) flags.push('UNLIMITED token approval: the spender can move all of that token from the sender.');
+    if (cd && /^approve\(/.test(cd) && !/unlimited/.test(cd)) flags.push('Token approval: lets the named spender move the sender\'s tokens up to that amount.');
+    return { title: 'Tron transaction decoded', rows, flags };
+  }
+  function sumSol(bytes, segs) {
+    const rows = [], flags = [], nSig = parseInt(field(segs, /^Signature Count$/)) || 1, ver = field(segs, /^Message Version$/) || 'legacy';
+    const payer = (field(segs, /^Account #0$/) || '').split(' ')[0];
+    const ixs = [];
+    segs.forEach(s => { const m = s.label.match(/^Instruction #(\d+) Program$/); if (m) ixs[+m[1]] = { prog: String(s.value) }; });
+    segs.forEach(s => { const m = s.label.match(/^Instruction #(\d+) Data$/); if (m && ixs[+m[1]]) ixs[+m[1]].data = String(s.value); });
+    const pname = p => { const m = (p || '').match(/\(([^)]+)\)$/); return m ? m[1] : 'unknown program ' + (p || '?').slice(0, 8) + '…'; };
+    const real = ixs.filter(x => x && !/Compute Budget/.test(x.prog));
+    rows.push(['Chain', `Solana ${ver} transaction · ${nSig} signature${nSig === 1 ? '' : 's'} · ${bytes.length} bytes`]);
+    rows.push(['Action', real.length ? real.slice(0, 4).map(x => `${pname(x.prog)}: ${x.data}`).join('; ') + (real.length > 4 ? `; +${real.length - 4} more` : '') : 'Only compute-budget instructions']);
+    let lamp = 5000 * nSig, pri = '';
+    const lim = ixs.map(x => x && (x.data || '').match(/^Set compute unit limit: (\d+)/)).find(Boolean), prc = ixs.map(x => x && (x.data || '').match(/micro-lamports/) && x.data.match(/: (\d+)/)).find(Boolean);
+    if (lim && prc) { const p = Math.ceil(+lim[1] * +prc[1] / 1e6); lamp += p; pri = ` + ~${p.toLocaleString()} lamports priority fee`; }
+    rows.push(['Fees paid', `At least ${lamp.toLocaleString()} lamports (${fmtUnits(lamp, 9, 9)} SOL): 5,000 per signature${pri}. Paste the signature for the exact figure.`]);
+    if (payer) rows.push(['Fee payer', payer]);
+    const unk = [...new Set(ixs.filter(x => x && !/\(/.test(x.prog)).map(x => x.prog.slice(0, 8) + '…'))];
+    if (unk.length) flags.push(`Calls ${unk.length} program${unk.length === 1 ? '' : 's'} this decoder doesn't recognize (${unk.slice(0, 3).join(', ')}): the instruction data can't be explained.`);
+    if (ixs.some(x => x && /SPL Token|Token-2022/.test(x.prog) && /^0x(04|0d)/.test(x.data || ''))) flags.push('Token delegate approval: grants another account the right to spend tokens from the owner.');
+    if (ixs.some(x => x && /SPL Token|Token-2022/.test(x.prog) && /^0x06/.test(x.data || ''))) flags.push('Changes a token account or mint authority (SetAuthority).');
+    if (segs.some(s => /^Lookup Table #/.test(s.label))) flags.push('Uses address lookup tables: some account addresses are hidden until the tables are resolved.');
+    return { title: 'Solana transaction decoded', rows, flags };
+  }
+  function sumXmr(bytes, segs) {
+    const rows = [], flags = [];
+    const nIn = field(segs, /^Input Count$/), nOut = field(segs, /^Output Count$/), fee = field(segs, /^Transaction Fee/);
+    const rings = segs.filter(s => /Ring Size$/.test(s.label)).map(s => parseInt(s.value)), extra = field(segs, /^Extra$/) || '', unlock = field(segs, /^Unlock Time$/) || '';
+    rows.push(['Chain', `Monero · ${bytes.length} bytes`]);
+    rows.push(['Action', `${nIn} input${nIn === '1' ? '' : 's'}${rings.length ? ' (each hidden in a ring of ' + [...new Set(rings)].join('/') + ')' : ''} → ${nOut} output${nOut === '1' ? '' : 's'} to one-time stealth keys. Amounts and recipients are encrypted, so there is no amount to show.`]);
+    rows.push(['Fees paid', fee ? fee.replace(/^\d+ piconero \(/, '').replace(/\)$/, '') : 'Not present in this tx version']);
+    rows.push(['What an observer still learns', 'Ring members, key images, fee, tx shape and size. See the Monero panel below for the full list.']);
+    if (rings.some(r => r !== 16)) flags.push(`Unusual ring size (${[...new Set(rings)].join(', ')}): the current standard is 16, so this tx is older or from a non-standard wallet.`);
+    if (/UNENCRYPTED/.test(extra)) flags.push('Unencrypted payment ID: ties this tx to an invoice or service.');
+    if (unlock && !/^0 /.test(unlock)) flags.push(`Unlock time is set (${unlock}): unusual, so it stands out.`);
+    if (segs.some(s => /Input #\d+ Amount$/.test(s.label) && !/^0 \(/.test(s.value))) flags.push('Pre-RingCT amounts are visible in plaintext.');
+    return { title: 'Monero transaction decoded', rows, flags };
+  }
+  function buildSummary(chain, bytes, segs) {
+    const f = { btc: sumBtc, evm: sumEvm, tron: sumTron, sol: sumSol, xmr: sumXmr }[chain];
+    state = f ? f(bytes, segs) : null; paint();
+  }
+ 
+  /* ---------- renderResults wrapper ---------- */
+  window.renderResults = function (bytes, segs) {
+    const chain = detect(segs);
+    if (chain === 'evm') segs.forEach(s => {
+      if (EVC[s.label]) s.color = `var(--c-${EVC[s.label]})`;
+      if (s.label === 'ETH Tx Type') s.value = `0x0${bytes[0]} (${{ 1: 'EIP-2930', 2: 'EIP-1559', 3: 'EIP-4844' }[bytes[0]] || 'typed'})`;
+    });
+    innerRender(bytes, segs);
+    try { setLegend(chain); wireTaps(segs, bytes); buildSummary(chain, bytes, segs); } catch (e) { console.error('summary failed', e); }
+  };
+ 
+  /* ---------- explorer-URL stripping ---------- */
+  const HOSTS = [[/(^|\.)etherscan\.io$/, 'eth'], [/(^|\.)bscscan\.com$/, 'bsc'], [/(^|\.)basescan\.org$/, 'base'], [/(^|\.)(mempool\.space|blockstream\.info|blockchain\.com|btcscan\.org)$/, 'btc'], [/(^|\.)tronscan\.org$/, 'tron'], [/(^|\.)(solscan\.io|solana\.fm|explorer\.solana\.com)$/, 'sol'], [/(^|\.)(xmrchain\.net|monerohash\.com)$/, 'xmr']];
+  const TOK = [/^0x[0-9a-f]{64}$/i, /^[0-9a-f]{64}$/i, /^0x[0-9a-f]{40}$/i, /^(bc1|tb1)[a-z0-9]{20,80}$/i, /^T[1-9A-HJ-NP-Za-km-z]{33}$/, /^[1-9A-HJ-NP-Za-km-z]{86,90}$/, /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/];
+  function extract(raw) {
+    if (!/^(https?:\/\/|www\.)\S+$/i.test(raw) && !/^[a-z0-9-]+(\.[a-z0-9-]+)+\/\S+$/i.test(raw)) return null;
+    let u; try { u = new URL(/^https?:/i.test(raw) ? raw : 'https://' + raw); } catch (e) { return null; }
+    const chain = (HOSTS.find(([r]) => r.test(u.hostname.toLowerCase())) || [])[1] || null;
+    let txt = u.pathname + ' ' + u.hash + ' ' + u.search; try { txt = decodeURIComponent(txt); } catch (e) { }
+    const parts = txt.split(/[\/?#&=\s]+/).filter(Boolean);
+    for (const re of TOK) { const t = parts.find(p => re.test(p)); if (t) return { value: t, chain }; }
+    if (chain === 'sol') { const t = parts.find(p => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(p)); if (t) return { value: t, chain }; }
+    return { error: "Couldn't find a transaction hash or address in that link. Paste the hash itself or the raw hex." };
+  }
+ 
+  /* ---------- Base (chain 8453) hash lookup ---------- */
+  async function baseLookup(s) {
+    const h = '0x' + s.replace(/^0x/i, '').toLowerCase(); let tx = null, last = 'not found';
+    for (const u of RPCS[8453]) {
+      try {
+        const j = await (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getTransactionByHash', params: [h] }) })).json();
+        if (j.result) { tx = j.result; break; } last = j.error ? j.error.message : 'not found';
+      } catch (e) { last = e.message; }
+    }
+    if (!tx) throw new Error('Base: ' + last);
+    if (!['0x0', '0x2'].includes(tx.type || '0x0')) throw new Error(`Base: tx type ${tx.type} can't be rebuilt (only legacy and EIP-1559)`);
+    const hex = rebuildEthRawHex(tx), b = Uint8Array.from(hex.slice(2).match(/../g), x => parseInt(x, 16));
+    window.fetchedRawHex = hex; $('errorBox').style.display = 'none';
+    window.renderResults(b, decodeEth(b)); $('outputGrid').style.display = 'grid';
+    const eb = $('extraBox'); if (eb) { eb.innerHTML = `<h2>Base transaction</h2><div class="field-list"><div class="field-row" style="cursor:default"><div class="field-top"><span class="field-name">From (recovered by the node from the signature)</span></div><div class="field-val">${esc(tx.from)}</div></div><div class="field-row" style="cursor:default"><div class="field-top"><span class="field-name">Status</span></div><div class="field-val">${tx.blockNumber ? 'Included in block ' + parseInt(tx.blockNumber, 16) : 'Pending'}</div></div></div>`; eb.style.display = 'block'; }
+  }
+ 
+  /* ---------- async enrichment (real fee + status) ---------- */
+  async function enrichBtc(id, my) {
+    for (const u of ['https://mempool.space/api', 'https://blockstream.info/api']) {
+      try {
+        const r = await fetch(`${u}/tx/${id}`); if (!r.ok) continue; const t = await r.json();
+        if (my !== run || !state) return;
+        setRow('Fees paid', `${t.fee.toLocaleString()} sats (${fmtUnits(t.fee, 8, 8)} BTC), about ${(t.fee / Math.ceil(t.weight / 4)).toFixed(1)} sat/vB`);
+        setRow('Status', t.status && t.status.confirmed ? `Confirmed in block ${t.status.block_height}` : 'Unconfirmed (in the mempool)');
+        paint(); return;
+      } catch (e) { }
+    }
+  }
+  async function enrichEvm(hash, my) {
+    const urls = RPCS[state.cid]; if (!urls) return; let rc = null;
+    for (const u of urls) {
+      try { const j = await (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getTransactionReceipt', params: [hash] }) })).json(); if (j.result) { rc = j.result; break; } } catch (e) { }
+    }
+    if (!rc || my !== run || !state) return;
+    const used = BigInt(rc.gasUsed), price = BigInt(rc.effectiveGasPrice || 0), l1 = rc.l1Fee ? BigInt(rc.l1Fee) : 0n;
+    setRow('Fees paid', `${fmtUnits(used * price + l1)} ${state.sym} (${used.toLocaleString()} gas × ${fmtUnits(price, 9, 3)} gwei${l1 ? ' + L1 data fee' : ''})`);
+    if (rc.status === '0x0') state.flags.unshift('This transaction FAILED on-chain (reverted). The fee was still paid.'); else setRow('Status', `Success, block ${parseInt(rc.blockNumber, 16)}`);
+    paint();
+  }
+ 
+  /* ---------- URL sync ---------- */
+  const isSample = v => { try { return Object.values(SAMPLES).includes(v); } catch (e) { return false; } };
+  const syncUrl = () => { try { const v = $('hexInput').value.trim(); history.replaceState(null, '', isSample(v) ? location.pathname : shareLink()); } catch (e) { } };
+ 
+  /* ---------- decodeTx wrapper ---------- */
+  window.decodeTx = async function () {
+    const my = ++run; state = null; paint(); unpin();
+    const ta = $('hexInput'), sel = $('chainSel'), errBox = $('errorBox'), grid = $('outputGrid');
+    let restore = null;
+    const x = extract(ta.value.trim());
+    if (x && x.error) { grid.style.display = 'none'; errBox.textContent = x.error; errBox.style.display = 'block'; return; }
+    if (x) { ta.value = x.value; if (x.chain && sel) { restore = sel.value; sel.value = x.chain; } }
+    const s = ta.value.replace(/\s+/g, ''); effSel = sel ? sel.value : 'auto';
+    const isH66 = /^0x[0-9a-f]{64}$/i.test(s);
+    try {
+      if (sel && sel.value === 'base' && /^(0x)?[0-9a-f]{64}$/i.test(s)) {
+        grid.style.display = 'none'; errBox.style.display = 'none'; const eb = $('extraBox'); if (eb) eb.style.display = 'none';
+        try { await baseLookup(s); } catch (e) { errBox.textContent = 'Auto-fetch failed (' + e.message + '). Check the tx is on Base, or paste the raw hex.'; errBox.style.display = 'block'; }
+      } else {
+        await inner();
+        if (isH66 && sel && sel.value === 'auto' && errBox.style.display === 'block' && grid.style.display !== 'grid') {
+          const prev = errBox.textContent;
+          try { await baseLookup(s); } catch (e) { errBox.textContent = prev + '  ⟶ Also tried Base: ' + e.message.replace(/^Base: /, ''); errBox.style.display = 'block'; }
+        }
+      }
+    } finally { if (restore !== null && sel) sel.value = restore; }
+    if (my !== run) return;
+    if (grid.style.display === 'grid') {
+      syncUrl();
+      if (state && /^[0-9a-f]{64}$/i.test(s) && state.title.startsWith('Bitcoin')) enrichBtc(s, my);
+      else if (state && isH66 && state.cid != null) enrichEvm(s.toLowerCase(), my);
+    }
+  };
+ 
+  /* ---------- clear, paste, init ---------- */
+  window.clearAll = function () {
+    run++; innerClear(); state = null; paint(); unpin();
+    ['extraBox', 'fetchedBox'].forEach(id => { const e = $(id); if (e) e.style.display = 'none'; });
+    try { history.replaceState(null, '', location.pathname); } catch (e) { }
+  };
+  $('hexInput').addEventListener('paste', () => setTimeout(() => window.decodeTx(), 0));
+  $('hexInput').placeholder = 'Paste a tx hash, explorer link, raw hex, or wallet address…';
+  if ($('chainSel') && ![...$('chainSel').options].some(o => o.value === 'base')) {
+    const o = document.createElement('option'); o.value = 'base'; o.textContent = 'Base'; const bsc = [...$('chainSel').options].find(x => x.value === 'bsc');
+    $('chainSel').insertBefore(o, bsc ? bsc.nextSibling : null);
+  }
+  const init = () => {
+    const p = new URLSearchParams(location.search), v = (p.get('tx') || p.get('hex') || '').trim(), c = p.get('chain');
+    if (c && $('chainSel') && [...$('chainSel').options].some(o => o.value === c)) $('chainSel').value = c;
+    if (v) { $('hexInput').value = v; window.decodeTx(); } else loadSample('eth1559');
+  };
+  window.onload = null;                      // the page's old onload would load the SegWit sample over a ?tx= link
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
 </body>
