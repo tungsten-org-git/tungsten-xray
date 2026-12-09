@@ -107,7 +107,7 @@
 
     <textarea id="hexInput" placeholder="Paste raw transaction hex (BTC/ETH) OR a 32-byte TXID / Tx Hash to auto-fetch..."></textarea>
     <div id="errorBox" class="error"></div>
-
+    <div id="fetchedBox" class="card" style="display:none; margin-top:16px;"></div>
     <div class="grid" id="outputGrid" style="display:none;">
       <div class="card">
         <h2>Interactive Byte Map (<span id="byteCount">0</span> bytes)</h2>
@@ -260,6 +260,7 @@
       const errBox = document.getElementById('errorBox');
       const grid = document.getElementById('outputGrid');
       errBox.style.display = 'none';
+      window.fetchedRawHex = null;
 
       try {
         const rawInput = document.getElementById('hexInput').value.trim();
@@ -322,7 +323,7 @@
           }
 
 
-          document.getElementById('hexInput').value = fetchedHex;
+          window.fetchedRawHex = fetchedHex;          
           errBox.style.display = 'none';
           ({ bytes } = hexToBytes(fetchedHex));
         }
@@ -415,6 +416,14 @@
       const fieldList = document.getElementById('fieldList');
       hexMap.innerHTML = '';
       fieldList.innerHTML = '';
+      const fb = document.getElementById('fetchedBox');
+      if (window.fetchedRawHex) {
+        const h = window.fetchedRawHex;
+        fb.innerHTML = `<h2>Fetched Raw Hex (${h.replace(/^0x/i, '').length / 2} bytes) <button onclick="navigator.clipboard.writeText(window.fetchedRawHex)" style="float:right;padding:2px 8px;font-size:0.75rem">Copy</button></h2><div class="hex-map" style="user-select:all">${h}</div>`;
+        fb.style.display = 'block';
+      } else {
+        fb.style.display = 'none';
+      }
 
       segments.forEach(seg => {
         if (seg.end > seg.start) {
