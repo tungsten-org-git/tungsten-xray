@@ -274,13 +274,14 @@
           errBox.style.display = 'block';
 
                     let fetchedHex = null, lastErr = "no response";
+                    let fetchedHex = null, lastErr = "no response";
           if (isEthHash) {
-            const rpcs = ["https://1rpc.io", "https://cloudflare-eth.com", "https://publicnode.com"];
+            const rpcs = ["https://publicnode.com", "https://llamarpc.com"];
             for (const url of rpcs) {
               try {
                 const res = await fetch(url, {
                   method: "POST",
-                  headers: { "Content-Type": "application/json" },
+                  headers: { "Content-Type": "text/plain" },
                   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionByHash", params: [`0x${txid}`] })
                 });
                 const json = await res.json();
@@ -289,22 +290,27 @@
               } catch (e) { lastErr = e.message; }
             }
           } else {
-            const btcApis = [
-              `https://blockchain.info{txid}?format=hex&cors=true`,
-              `https://mempool.space{txid}/hex`,
-              `https://blockstream.info{txid}/hex`
-            ];
-            for (const url of btcApis) {
-              try {
-                const res = await fetch(url);
-                if (res.ok) {
-                  const txt = (await res.text()).trim();
-                  if (/^[0-9a-fA-F]+$/.test(txt)) { fetchedHex = txt; break; }
-                }
-                lastErr = `HTTP ${res.status}`;
-              } catch (e) { lastErr = e.message; }
+            // Try PublicNode Bitcoin RPC (preflight-free text/plain) + REST explorers
+            try {
+              const res = await fetch("https://publicnode.com", {
+                method: "POST",
+                headers: { "Content-Type": "text/plain" },
+                body: JSON.stringify({ jsonrpc: "1.0", id: 1, method: "getrawtransaction", params: [txid] })
+              });
+              const json = await res.json();
+              if (json.result) fetchedHex = json.result;
+            } catch (e) { lastErr = e.message; }
+
+            if (!fetchedHex) {
+              for (const url of [`https://mempool.space{txid}/hex`, `https://blockstream.info{txid}/hex`]) {
+                try {
+                  const res = await fetch(url);
+                  if (res.ok) { fetchedHex = (await res.text()).trim(); break; }
+                } catch (e) { lastErr = e.message; }
+              }
             }
           }
+
 
 
 
