@@ -19,7 +19,7 @@ Paste a Bitcoin transaction hex string (you can find them for any transaction on
 ### Roadmap
 - Add more chains and coins
 - Auto-detect chain
-- Decipher all of the raw data, not just hex (e.g. [Bitcoin Pizza Day tx raw data](https://www.bitcoin.com/explorer/btc/tx/a1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d/))
+~~- Decipher all of the raw data, not just hex (e.g. [Bitcoin Pizza Day tx raw data](https://www.bitcoin.com/explorer/btc/tx/a1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d/))~~
 
 ---
 Built by **tungsten-fern** — contact: **contact.enforced387@passinbox.com**
