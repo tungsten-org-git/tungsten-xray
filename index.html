@@ -249,26 +249,49 @@
       return { type: 'list', items, start: offset, end };
     }
 
+    const EVM_SCHEMAS = {
+      0x00: { name: 'Legacy', fields: [
+        ['Nonce', 'u'], ['Gas Price (wei)', 'u'], ['Gas Limit', 'u'], ['To Address', 'a'], ['Value (wei)', 'u'], ['Calldata', 'h'], ['v', 'u'], ['r', 'sig'], ['s', 'sig']] },
+      0x01: { name: 'EIP-2930 (access list)', fields: [
+        ['Chain ID', 'u'], ['Nonce', 'u'], ['Gas Price (wei)', 'u'], ['Gas Limit', 'u'], ['To Address', 'a'], ['Value (wei)', 'u'], ['Calldata', 'h'], ['Access List', 'al'], ['v', 'u'], ['r', 'sig'], ['s', 'sig']] },
+      0x02: { name: 'EIP-1559', fields: [
+        ['Chain ID', 'u'], ['Nonce', 'u'], ['Max Priority Fee (wei)', 'u'], ['Max Fee (wei)', 'u'], ['Gas Limit', 'u'], ['To Address', 'a'], ['Value (wei)', 'u'], ['Calldata', 'h'], ['Access List', 'al'], ['v', 'u'], ['r', 'sig'], ['s', 'sig']] },
+      0x03: { name: 'EIP-4844 (blob)', fields: [
+        ['Chain ID', 'u'], ['Nonce', 'u'], ['Max Priority Fee (wei)', 'u'], ['Max Fee (wei)', 'u'], ['Gas Limit', 'u'], ['To Address', 'a'], ['Value (wei)', 'u'], ['Calldata', 'h'], ['Access List', 'al'], ['Max Fee Per Blob Gas (wei)', 'u'], ['Blob Versioned Hashes', 'blob'], ['v', 'u'], ['r', 'sig'], ['s', 'sig']] },
+      0x04: { name: 'EIP-7702 (delegation)', fields: [
+        ['Chain ID', 'u'], ['Nonce', 'u'], ['Max Priority Fee (wei)', 'u'], ['Max Fee (wei)', 'u'], ['Gas Limit', 'u'], ['To Address', 'a'], ['Value (wei)', 'u'], ['Calldata', 'h'], ['Access List', 'al'], ['Authorization List', 'auth'], ['v', 'u'], ['r', 'sig'], ['s', 'sig']] }
+    };
+    const EVM_COLORS = { u: 'var(--c-in)', a: 'var(--c-out)', h: 'var(--c-out)', al: 'var(--c-wit)', blob: 'var(--c-wit)', auth: 'var(--c-flag)', sig: 'var(--c-lock)' };
+    function evmSchema(type) {
+      return EVM_SCHEMAS[type] || { name: `type 0x0${type}`, fields: [] };
+    }
     function decodeEth(bytes) {
-      const type = bytes[0], isTyped = type <= 0x04, is7702 = type === 0x04;
-      const typeName = { 0: "Legacy", 1: "EIP-2930 (access list)", 2: "EIP-1559", 3: "EIP-4844 (blob)", 4: "EIP-7702 (delegation)" }[type] || `type 0x0${type}`;
+      const type = bytes[0], isTyped = type <= 0x04, schema = evmSchema(isTyped ? type : 0x00);
       const segments = [];
-      if (isTyped) segments.push({ id: 0, label: "ETH Tx Type", value: `0x0${type} (${typeName})`, start: 0, end: 1, color: "var(--c-flag)" });
+      if (isTyped) segments.push({ id: 0, label: "ETH Tx Type", value: `0x0${type} (${schema.name})`, start: 0, end: 1, color: "var(--c-flag)" });
       const root = decodeRLP(bytes, isTyped ? 1 : 0);
-      const labels = is7702
-        ? ["Chain ID", "Nonce", "Max Priority Fee (wei)", "Max Fee (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "Access List", "Authorization List", "v", "r", "s"]
-        : isTyped
-        ? ["Chain ID", "Nonce", "Max Priority Fee (wei)", "Max Fee (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "Access List", "v", "r", "s"]
-        : ["Nonce", "Gas Price (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "v", "r", "s"];
-      const colors = is7702
-        ? ["var(--c-ver)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-out)", "var(--c-out)", "var(--c-out)", "var(--c-wit)", "var(--c-flag)", "var(--c-lock)", "var(--c-lock)", "var(--c-lock)"]
-        : ["var(--c-ver)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-out)", "var(--c-out)", "var(--c-out)", "var(--c-wit)", "var(--c-lock)", "var(--c-lock)", "var(--c-lock)"];
       root.items.forEach((it, i) => {
-        const toIdx = isTyped ? 5 : 3, hexFrom = isTyped ? 7 : 5;
-        const val = it.type === 'list' ? (is7702 && i === 9 ? `${it.items.length} delegation(s)` : `${it.items.length} items`)
-          : (i === toIdx || i >= hexFrom) ? `0x${bytesToHex(it.data) || '0'}`
-          : bytesToBigIntBE(it.data).toString();        
-        segments.push({ id: segments.length, label: labels[i] || `Field #${i}`, value: val, start: it.start, end: it.end, color: colors[i] || "var(--c-in)" });
+        const spec = schema.fields[i] || [`Field #${i}`, 'h'];
+        const label = spec[0], kind = spec[1];
+        let color = EVM_COLORS[kind] || 'var(--c-in)';
+        if (label === 'Chain ID') color = 'var(--c-ver)';
+        if (label === 'To Address') color = 'var(--c-out)';
+        let val;
+        if (it.type === 'list') {
+          const n = it.items.length;
+          if (kind === 'auth') val = n ? `${n} delegation(s)` : 'empty';
+          else if (kind === 'blob') val = n ? `${n} versioned hash(es): ${it.items.map(x => '0x' + bytesToHex(x.data).slice(0, 10) + '…').join(', ')}` : 'empty';
+          else val = n ? `${n} address(es)` : 'empty';
+        } else if (kind === 'a') {
+          val = it.data.length ? '0x' + bytesToHex(it.data) : '(no To address: this is a contract creation)';
+        } else if (kind === 'h') {
+          val = it.data.length ? '0x' + bytesToHex(it.data) : '(empty)'; 
+        } else if (kind === 'sig') {
+          val = '0x' + (bytesToHex(it.data) || '0');
+        } else {
+          val = bytesToBigIntBE(it.data).toString();
+        }
+        segments.push({ id: segments.length, label, value: val, start: it.start, end: it.end, color });
       });
       return segments;
     }
@@ -288,18 +311,26 @@
 
     function rebuildEthRawHex(tx) {
       const q = (v) => (!v || v === '0x0' || v === '0x00') ? '0x' : '0x' + BigInt(v).toString(16);
+      const hx = (v) => (!v || v === '0x') ? '0x' : v;
       const al = (tx.accessList || []).map(a => [a.address, a.storageKeys || []]);
       const type = parseInt(tx.type || '0x0', 16);
       const sig = [q(tx.yParity != null ? tx.yParity : tx.v), q(tx.r), q(tx.s)];
       if (type === 4) {
         const auth = (tx.authorizationList || []).map(a => [q(a.chainId), a.address, q(a.nonce), q(a.yParity != null ? a.yParity : a.v), q(a.r), q(a.s)]);
-        return '0x04' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', al, auth, ...sig]);
+        return '0x04' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), hx(tx.input), al, auth, ...sig]);
       }
-      return type === 2
-        ? '0x02' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', al, ...sig])
-        : '0x' + encodeRLP([q(tx.nonce), q(tx.gasPrice), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', q(tx.v), q(tx.r), q(tx.s)]);
+      if (type === 3) {
+        const blobs = (tx.blobVersionedHashes || []).map(hx);
+        return '0x03' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), hx(tx.input), al, q(tx.maxFeePerBlobGas), blobs, ...sig]);
+      }
+      if (type === 2) {
+        return '0x02' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), hx(tx.input), al, ...sig]);
+      }
+      if (type === 1) {
+        return '0x01' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.gasPrice), q(tx.gas), tx.to || '0x', q(tx.value), hx(tx.input), al, ...sig]);
+      }
+      return '0x' + encodeRLP([q(tx.nonce), q(tx.gasPrice), q(tx.gas), tx.to || '0x', q(tx.value), hx(tx.input), q(tx.v), q(tx.r), q(tx.s)]);
     }
-
     async function decodeTx() {
       const errBox = document.getElementById('errorBox');
       const grid = document.getElementById('outputGrid');
@@ -456,6 +487,25 @@
     }
 
     const CHAIN_NAMES = { 1: 'Ethereum', 10: 'Optimism', 56: 'BNB Smart Chain', 97: 'BSC Testnet', 100: 'Gnosis', 137: 'Polygon', 250: 'Fantom', 324: 'zkSync Era', 8453: 'Base', 42161: 'Arbitrum One', 43114: 'Avalanche C-Chain', 59144: 'Linea', 11155111: 'Sepolia (testnet)' };
+    const NATIVE_TOKENS = {
+      1: ['ETH', 18], 10: ['ETH', 18], 56: ['BNB', 18], 97: ['tBNB', 18], 100: ['xDAI', 18],
+      137: ['POL', 18], 250: ['FTM', 18], 324: ['ETH', 18], 1101: ['ETH', 18], 8453: ['ETH', 18],
+      42161: ['ETH', 18], 43113: ['AVAX', 18], 43114: ['AVAX', 18], 59144: ['ETH', 18],
+      534352: ['ETH', 18], 84532: ['ETH', 18], 11155111: ['ETH', 18], 11155420: ['ETH', 18], 421614: ['ETH', 18]
+    };
+    function nativeToken(id) {
+      const t = NATIVE_TOKENS[Number(id)];
+      return t ? { sym: t[0], dec: t[1] } : { sym: 'ETH', dec: 18 };
+    }
+    function fmtUnits(raw, dec) {
+      const d = dec == null ? 0 : Number(dec);
+      let n;
+      try { n = Number(BigInt(raw == null ? 0 : raw)) / Math.pow(10, d); } catch (e) { return String(raw) + ' raw units'; }
+      if (!isFinite(n)) return String(raw) + ' raw units';
+      if (Math.abs(n) >= 1e15) return String(raw) + ' raw units (too large to show exactly)';
+      const mx = Math.min(d, 8);
+      return n.toLocaleString('en-US', { minimumFractionDigits: Math.min(2, mx), maximumFractionDigits: mx });
+    }
     const LEGENDS = {
       btc: [['var(--c-ver)', 'Version'], ['var(--c-flag)', 'SegWit Flag'], ['var(--c-in)', 'Inputs'], ['var(--c-out)', 'Outputs'], ['var(--c-wit)', 'Witness'], ['var(--c-lock)', 'Locktime'], ['var(--muted)', 'Extra bytes']],
       evm: [['var(--c-flag)', 'Tx Type'], ['var(--c-ver)', 'Chain ID'], ['var(--c-in)', 'Nonce, Fees, Gas'], ['var(--c-out)', 'To, Value, Calldata'], ['var(--c-wit)', 'Access List'], ['var(--c-lock)', 'Signature']],
@@ -479,26 +529,36 @@
           const v = Number(segVal(segments, /^v$/) || NaN);
           if (v >= 35) id = Math.floor((v - 35) / 2);
         }
+        const nat = nativeToken(id);
         rows.push(['Chain', id != null ? `${CHAIN_NAMES[id] || 'EVM chain'} (chain ID ${id})` : 'EVM transaction with no chain ID (legacy, no replay protection)']);
-        const to = segVal(segments, /^To Address$/);
+        const toRaw = segVal(segments, /^To Address$/) || '';
+        const to = /^0x[0-9a-fA-F]{8,}/.test(toRaw) ? toRaw : '';
         const wei = segVal(segments, /^Value \(wei\)$/);
-        const data = (segVal(segments, /^Calldata$/) || '0x').replace(/^0x/, '');
+        const dataRaw = segVal(segments, /^Calldata$/) || '';
+        const data = /^0x[0-9a-fA-F]+$/.test(dataRaw) ? dataRaw.slice(2) : '';
         const gas = segVal(segments, /^Gas Limit$/);
         const maxFee = segVal(segments, /^Max Fee \(wei\)$/) || segVal(segments, /^Gas Price \(wei\)$/);
-        const toEth = v => { try { return Number(BigInt(v)) / 1e18; } catch (e) { return 0; } };
-        const valueEth = wei ? toEth(wei) : 0;
-        const action = data
-          ? `Calls a contract with ${data.length / 2} bytes of data${valueEth ? ' and sends ' + valueEth.toFixed(6) + ' ETH' : ' and sends no ETH'}`
-          : to ? `Sends ${valueEth.toFixed(6)} ETH to ${to.slice(0, 10)}…${to.slice(-6)}` : 'Deploys a new contract (no To address)';
+        let movedWei = 0n;
+        try { movedWei = BigInt(wei || 0); } catch (e) { movedWei = 0n; }
+        const valueTxt = fmtUnits(movedWei.toString(), nat.dec) + ' ' + nat.sym;
+        const tokenMove = segVal(segments, /^Token Transfer$/);
+        const action = tokenMove
+          ? tokenMove + (movedWei > 0n ? ', and it also sends ' + valueTxt + ' to the same contract' : '')
+          : !to ? `Deploys a new contract with ${data.length / 2} bytes of init code${movedWei > 0n ? ' and sends ' + valueTxt : ''}`
+          : data
+          ? `Calls a contract with ${data.length / 2} bytes of data${movedWei > 0n ? ' and sends ' + valueTxt : ' and sends no ' + nat.sym}`
+          : `Sends ${valueTxt} to ${to.slice(0, 10)}…${to.slice(-6)}`;
         rows.push(['Action', action]);
         let feeTxt = 'Not shown in this transaction.';
-        try { feeTxt = `Up to ${(Number(BigInt(gas) * BigInt(maxFee)) / 1e18).toFixed(6)} ETH (gas limit × max fee). The real fee is usually lower.`; } catch (e) {}
+        try { feeTxt = `Up to ${fmtUnits((BigInt(gas) * BigInt(maxFee)).toString(), nat.dec)} ${nat.sym} (gas limit × max fee). The real fee is usually lower.`; } catch (e) {}
         rows.push(['Fees paid', feeTxt]);
         const flags = [];
+        const tokName = id === 56 || id === 97 ? 'BEP-20' : 'ERC-20';
         if (!to) flags.push('Contract creation: this transaction deploys code.');
-        if (data.startsWith('095ea7b3')) flags.push('Token approval: it lets a contract spend your tokens. Check the amount, because unlimited approval is risky.');
-        else if (data.startsWith('a9059cbb')) flags.push('ERC-20 token transfer.');
-        if (data && !valueEth) flags.push('No ETH moves here, only contract data. Read the calldata before you trust it.');
+        if (tokenMove) flags.push(`It moves a token, not ${nat.sym}. The token contract sets the real amount and decimals.`);
+        else if (data.startsWith('095ea7b3')) flags.push('Token approval: it lets a contract spend your tokens. Check the amount, because unlimited approval is risky.');
+        else if (data.startsWith('a9059cbb')) flags.push(`${tokName} token transfer. The token symbol and decimals could not be read from the chain.`);
+        if (data && movedWei === 0n) flags.push(`No ${nat.sym} moves here, only contract data. Read the calldata before you trust it.`);
         if (gas && Number(gas) > 1000000) flags.push('High gas limit (' + Number(gas).toLocaleString() + '), which is unusual for a simple transfer.');
         rows.push([flags.length ? 'Red flags' : 'Notes', flags.length ? flags.join(' ') : 'Nothing unusual in the bytes. Status and the real fee need a block explorer.']);
         return rows;
@@ -507,9 +567,14 @@
         const ct = segVal(segments, /^Contract Type$/);
         const from = segVal(segments, /^From \(owner\)$/);
         const to = segVal(segments, /^To$/);
-        const amt = segVal(segments, /^Amount$/);
+        const token = segVal(segments, /^Token Transfer$/);
+        const amt = segVal(segments, /^Amount$/) || segVal(segments, /^Call Value$/);
+        const contract = segVal(segments, /^Token Contract$/);
+        const callTo = segVal(segments, /^Contract Address$/);
         rows.push(['Chain', 'Tron']);
-        rows.push(['Action', (ct || 'Contract call') + (amt ? ': ' + amt : '') + (from ? ' · from ' + from : '') + (to ? ' · to ' + to : '')]);
+        rows.push(['Asset', token ? (contract || 'TRC-20 token') : 'TRX (native coin)']);
+        rows.push(['Amount', token || amt || 'No transfer amount in this contract call.']);
+        rows.push(['Action', (ct || 'Contract call') + (from ? ' · from ' + from : '') + (to && to !== from ? ' · to ' + to : '') + (callTo ? ' · contract ' + callTo : '')]);
         rows.push(['Fees paid', segVal(segments, /^Fee Limit$/) ? 'Fee limit ' + segVal(segments, /^Fee Limit$/) + '. The real cost is bandwidth and energy.' : 'Not in the raw bytes. The fee comes from the block result.']);
         rows.push(['Notes', 'Tron signs SHA-256 of the raw data, so the TxID can be recomputed from these bytes.']);
         return rows;
@@ -518,7 +583,8 @@
         const n = segments.filter(s => /^Instruction #\d+ Data$/.test(s.label)).length;
         const first = segVal(segments, /^Instruction #0 Data$/);
         rows.push(['Chain', 'Solana']);
-        rows.push(['Action', `${n} instruction(s). First: ${first || 'unknown'}`]);
+        const moved = segments.filter(s => /^Instruction #\d+ Transfer$/.test(s.label)).map(s => s.value);
+        rows.push(['Action', moved.length ? `${n} instruction(s). ${moved.join('; ')}` : `${n} instruction(s). First: ${first || 'unknown'}`]);
         rows.push(['Fees paid', 'Not in the bytes. The fee and the status come from the RPC when you paste a signature.']);
         rows.push(['Notes', 'Account keys are public, so anyone can see which programs and wallets this transaction touches.']);
         return rows;
@@ -726,6 +792,159 @@
     throw last || new Error('no RPC response');
   };
 
+  // ---------- token metadata (ERC-20 / BEP-20 / TRC-20 / SPL) ----------
+  const TOKENS = window.__tokenMeta = {};
+  const KNOWN_TOKENS = {
+    '1:0xdac17f958d2ee523a2206206994597c13d831ec7': ['USDT', 6],
+    '1:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': ['USDC', 6],
+    '1:0x6b175474e89094c44da98b954eedeac495271d0f': ['DAI', 18],
+    '1:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': ['WETH', 18],
+    '1:0x2260fac5e5542a773aa44fbcfedf7c193bc2c599': ['WBTC', 8],
+    '1:0x514910771af9ca656af840dff83e8264ecf986ca': ['LINK', 18],
+    '1:0x1f9840a85d5af5bf1d1762f925bdaddc4201f984': ['UNI', 18],
+    '56:0x55d398326f99059ff775485246999027b3197955': ['USDT', 18],
+    '56:0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d': ['USDC', 18],
+    '56:0xe9e7cea3dedca5984780bafc599bd69add087d56': ['BUSD', 18],
+    '56:0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c': ['WBNB', 18],
+    '56:0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82': ['CAKE', 18],
+    '56:0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c': ['BTCB', 18],
+    '137:0x3c499c542cef5e3811e1192ce70d8cc03d5c3359': ['USDC', 6],
+    '137:0xc2132d05d31c914a87c6611c10748aeb04b58e8f': ['USDT', 6],
+    '8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': ['USDC', 6],
+    '42161:0xaf88d065e77c8cc2239327c5edb3a432268e5831': ['USDC', 6],
+    '43114:0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e': ['USDC', 6],
+    'tron:tr7nhqjekqxgtci8q8zy4pl8otszgjlj6t': ['USDT', 6],
+    'tron:tekxitehnzsmses2xqrbj4w32run966rdz8': ['USDC', 6],
+    'sol:epjfwdd5aufqssqem2qn1xzybapc8g4weggkzwytdt1v': ['USDC', 6],
+    'sol:es9vmfrzacermjfrf4h2fyd4kconky11mcce8benwnyb': ['USDT', 6],
+    'sol:so11111111111111111111111111111111111111112': ['WSOL', 9],
+    'sol:dezxaz8z7pnrnrjjz3wxborgixca6xjnb7yab1ppb263': ['BONK', 5]
+  };
+  const tkey = (id, a) => String(id).toLowerCase() + ':' + String(a || '').toLowerCase();
+  function knownToken(id, a) { const k = KNOWN_TOKENS[tkey(id, a)]; return k ? { sym: k[0], dec: k[1], src: 'known token list' } : null; }
+  function cachedToken(id, a) { return TOKENS[tkey(id, a)] || knownToken(id, a) || null; }
+  function rememberToken(id, a, sym, dec, src) {
+    const v = { sym: String(sym || ''), dec: Number(dec), src: src || 'lookup' };
+    TOKENS[tkey(id, a)] = v;
+    return v;
+  }
+  const abiString = h => {
+    const b = h2b((h || '').replace(/^0x/i, ''));
+    if (b.length >= 64) {
+      try {
+        const off = Number(BigInt('0x' + (b2h(b.slice(0, 32)) || '0')));
+        if (off + 32 <= b.length) {
+          const len = Number(BigInt('0x' + (b2h(b.slice(off, off + 32)) || '0')));
+          if (off + 32 + len <= b.length) return new TextDecoder().decode(b.slice(off + 32, off + 32 + len)).replace(/\u0000+/g, '').trim();
+        }
+      } catch (e) { /* fall through to the bytes32 style */ }
+    }
+    return new TextDecoder().decode(b).replace(/\u0000+/g, '').trim();
+  };
+  async function evmTokenMeta(id, addr) {
+    const c = cachedToken(id, addr); if (c) return c;
+    const chain = EVM[id]; if (!chain) return null;
+    try {
+      const [symR, decR] = await Promise.all([
+        rpc(chain.rpcs, 'eth_call', [{ to: addr, data: '0x95d89b41' }, 'latest']),
+        rpc(chain.rpcs, 'eth_call', [{ to: addr, data: '0x313ce567' }, 'latest'])
+      ]);
+      const sym = abiString(symR || '');
+      const dec = Number(BigInt(decR || '0x0'));
+      if (!sym || !isFinite(dec) || dec > 36) return null;
+      return rememberToken(id, addr, sym.slice(0, 24), dec, 'symbol()/decimals() call');
+    } catch (e) { return null; }
+  }
+  async function tronTokenMeta(addr) {
+    const c = cachedToken('tron', addr); if (c) return c;
+    const call = async selector => {
+      const r = await jget('https://api.trongrid.io/wallet/triggerconstantcontract', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ owner_address: addr, contract_address: addr, function_selector: selector, parameter: '', visible: true })
+      });
+      const cr = r && r.constant_result && r.constant_result[0];
+      return cr ? '0x' + String(cr).replace(/^0x/i, '') : null;
+    };
+    try {
+      const [sR, dR] = await Promise.all([call('symbol()'), call('decimals()')]);
+      const sym = sR ? abiString(sR) : '';
+      const dec = dR ? Number(BigInt(dR)) : NaN;
+      if (sym && isFinite(dec) && dec <= 36) return rememberToken('tron', addr, sym.slice(0, 24), dec, 'symbol()/decimals() call');
+    } catch (e) { /* rate limited or no ABI */ }
+    return null;
+  }
+  async function solMintMeta(mint) {
+    const c = cachedToken('sol', mint); if (c) return c;
+    try {
+      const r = await sc('getAccountInfo', [mint, { encoding: 'jsonParsed' }]);
+      const inf = r && r.value && r.value.data && r.value.data.parsed && r.value.data.parsed.info;
+      if (inf && inf.decimals != null) return rememberToken('sol', mint, '', Number(inf.decimals), 'mint account');
+    } catch (e) { /* rate limited */ }
+    return null;
+  }
+  const CALLS = { a9059cbb: { name: 'transfer', amt: 1 }, '095ea7b3': { name: 'approve', amt: 1 }, '23b872dd': { name: 'transferFrom', amt: 2 } };
+  const callInfo = data => {
+    const h = String(data || '').replace(/^0x/i, '').toLowerCase();
+    const c = CALLS[h.slice(0, 8)];
+    return c && h.length >= 8 + 64 * (c.amt + 1) ? { name: c.name, amt: c.amt, h } : null;
+  };
+  async function decorateEvm(bytes, segments, id) {
+    const data = (segVal(segments, /^Calldata$/) || '').replace(/^0x/i, '').toLowerCase();
+    const info = callInfo(data); if (!info) return;
+    const toRaw = (segVal(segments, /^To Address$/) || '').replace(/^0x/i, '');
+    if (!/^[0-9a-f]{40}$/.test(toRaw)) return;
+    const meta = await evmTokenMeta(id, '0x' + toRaw);
+    const raw = BigInt('0x' + (data.slice(8 + 64 * info.amt, 72 + 64 * info.amt) || '0'));
+    const sym = meta ? (meta.sym || 'token') : 'token';
+    const amt = raw >= (1n << 255n) ? 'an unlimited amount of ' + sym : meta ? fmtUnits(raw.toString(), meta.dec) + ' ' + sym : raw.toString() + ' raw units';
+    const w = i => '0x' + data.slice(8 + 64 * i + 24, 8 + 64 * i + 64);
+    let text = info.name === 'transfer' ? `Sends ${amt} to ${w(0)}`
+      : info.name === 'transferFrom' ? `Moves ${amt} from ${w(0)} to ${w(1)}`
+      : `Approves ${amt} for ${w(0)} (no tokens move now)`;
+    if (!meta) text += '. The contract did not return a symbol and decimals';
+    const seen = segments.findIndex(x => x.label === 'Token Transfer');
+    if (seen >= 0) segments[seen].value = text;
+    else {
+      const cd = segments.find(x => x.label === 'Calldata');
+      const at0 = cd ? cd.start : 0, at1 = cd ? cd.end : at0;
+      segments.push({ id: segments.length, label: 'Token Contract', value: `0x${toRaw}${meta ? ' (' + (meta.sym || 'token') + ', ' + meta.dec + ' decimals)' : ' (symbol and decimals unread)'}`, start: at0, end: at1, color: 'var(--c-wit)' });
+      segments.push({ id: segments.length, label: 'Token Transfer', value: text, start: at0, end: at1, color: 'var(--c-out)' });
+    }
+    segments.forEach((x, n) => x.id = n);
+    window.__decorating = true;
+    try { baseRender(bytes, segments, { chain: 'evm' }); } finally { window.__decorating = false; }
+  }
+  async function tronTransfer(contract, x) {
+    if (!contract || !x || x.length < 68) return null;
+    const sel = b2h(x.slice(0, 4));
+    if (sel !== 'a9059cbb' && sel !== '23b872dd' && sel !== '095ea7b3') return null;
+    const wAt = i => x.slice(4 + 32 * i, 36 + 32 * i);
+    const ad = i => tronB58(Uint8Array.from([0x41, ...wAt(i).slice(12)]));
+    const amtIdx = sel === '23b872dd' ? 2 : 1;
+    const raw = BigInt('0x' + (b2h(wAt(amtIdx)) || '0'));
+    const meta = await tronTokenMeta(contract);
+    const dec = meta ? meta.dec : 6;
+    const sym = (meta && meta.sym) || 'TRC-20 token';
+    const amount = raw >= (1n << 255n) ? 'an unlimited amount of ' + sym : fmtUnits(raw.toString(), dec) + ' ' + sym;
+    const decTxt = meta ? dec + ' decimals' : 'decimals not read, 6 assumed';
+    const where = sel === '23b872dd' ? `from ${await ad(0)} to ${await ad(1)}`
+      : sel === 'a9059cbb' ? `to ${await ad(0)}`
+      : `for ${await ad(0)} (approval, no tokens move now)`;
+    return { contract: `${sym} (${contract}, ${decTxt})`, text: `${amount} ${where}` };
+  }
+  const baseRender = window.renderResults;
+  window.renderResults = function (bytes, segments, ctx) {
+    baseRender(bytes, segments, ctx);
+    if (!ctx || ctx.chain !== 'evm' || window.__decorating) return;
+    let id = Number(segVal(segments, /^Chain ID$/) || NaN);
+    if (!isFinite(id)) {
+      const v = Number(segVal(segments, /^v$/) || NaN);
+      id = v >= 35 ? Math.floor((v - 35) / 2) : NaN;
+    }
+    if (!isFinite(id) || !EVM[id]) return;
+    decorateEvm(bytes, segments, id).catch(() => {});
+  };
+
   // ---------- EVM (Ethereum + BSC) ----------
   const EVM = {
     1: { name: 'Ethereum', sym: 'ETH', rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com', 'https://eth.drpc.org'] },
@@ -756,7 +975,7 @@
       try {
         const tx = await rpc(c.rpcs, 'eth_getTransactionByHash', [h]);
         if (!tx) { errs.push(`${c.name}: not found`); continue; }
-        if (!['0x0', '0x2', '0x4'].includes(tx.type || '0x0')) throw new Error(`tx type ${tx.type} can't be rebuilt (supported: legacy 0x0, EIP-1559 0x2, EIP-7702 0x4)`);
+        if (!['0x0', '0x1', '0x2', '0x3', '0x4'].includes(tx.type || '0x0')) throw new Error(`tx type ${tx.type} can't be rebuilt (supported: 0x0 legacy, 0x1 EIP-2930, 0x2 EIP-1559, 0x3 EIP-4844, 0x4 EIP-7702)`);
         const hex = rebuildEthRawHex(tx); window.fetchedRawHex = hex;
         const b = h2b(hex.slice(2)); renderResults(b, decodeEth(b), { chain: 'evm' }); $('outputGrid').style.display = 'grid';
         show(`<h2>${esc(c.name)} transaction</h2>` + kv([['Network', `${c.name} (chain ID ${id})`], ['Status', tx.blockNumber ? 'Included in block ' + parseInt(tx.blockNumber, 16) : 'Pending (mempool)'], ['From (recovered by the node from the signature)', tx.from], ['Tx hash', h]]));
@@ -771,24 +990,35 @@
     const S = [], add = (l, v, s, e, c) => S.push({ id: S.length, label: l, value: v, start: s, end: e, color: c });
     const utf = x => { try { return new TextDecoder('utf-8', { fatal: true }).decode(x); } catch { return null; } };
     const trx = v => `${v} sun (${(Number(v) / 1e6).toFixed(6)} TRX)`;
-    const A = async x => x.length === 21 && x[0] === 0x41 ? tronB58(x) : '0x' + b2h(x);
+    const wAt = (x, i) => x.slice(4 + 32 * i, 36 + 32 * i);
+    const adAt = (x, i) => tronB58(Uint8Array.from([0x41, ...wAt(x, i).slice(12)]));
+    const amtAt = (x, i) => BigInt('0x' + (b2h(wAt(x, i)) || '0'));
     const TYPES = { 1: 'TransferContract (TRX transfer)', 2: 'TransferAssetContract (TRC10)', 4: 'VoteWitnessContract', 11: 'FreezeBalanceContract', 12: 'UnfreezeBalanceContract', 13: 'WithdrawBalanceContract', 30: 'CreateSmartContract', 31: 'TriggerSmartContract (contract call)', 54: 'FreezeBalanceV2Contract', 55: 'UnfreezeBalanceV2Contract' };
     const call = async x => {
-      const w = i => x.slice(4 + 32 * i, 36 + 32 * i), amt = i => BigInt('0x' + (b2h(w(i)) || '0'));
-      const ad = i => tronB58(Uint8Array.from([0x41, ...w(i).slice(12)]));
       const big = v => v >= (1n << 255n) ? 'unlimited (~2^256)' : v + ' raw units';
       const sel = b2h(x.slice(0, 4));
-      if (sel === 'a9059cbb' && x.length === 68) return `transfer(to ${await ad(0)}, ${big(amt(1))})`;
-      if (sel === '095ea7b3' && x.length === 68) return `approve(spender ${await ad(0)}, ${big(amt(1))})`;
-      if (sel === '23b872dd' && x.length === 100) return `transferFrom(${await ad(0)} to ${await ad(1)}, ${big(amt(2))})`;
+      if (sel === 'a9059cbb' && x.length === 68) return `transfer(to ${await adAt(x, 0)}, ${big(amtAt(x, 1))})`;
+      if (sel === '095ea7b3' && x.length === 68) return `approve(spender ${await adAt(x, 0)}, ${big(amtAt(x, 1))})`;
+      if (sel === '23b872dd' && x.length === 100) return `transferFrom(${await adAt(x, 0)} to ${await adAt(x, 1)}, ${big(amtAt(x, 2))})`;
       return '0x' + b2h(x);
     };
     let ctype = 0;
+    const T = { contract: null, data: null, at: 0, asset: null };
     const valueField = async k => {
-      const N = ctype === 1 ? { 1: 'From (owner)', 2: 'To', 3: 'Amount' } : ctype === 31 ? { 1: 'From (owner)', 2: 'Contract Address', 3: 'Call Value', 4: 'Call Data', 5: 'Token Value', 6: 'Token ID' } : { 1: 'Owner' };
+      const N = ctype === 1 ? { 1: 'From (owner)', 2: 'To', 3: 'Amount' }
+        : ctype === 2 ? { 1: 'From (owner)', 2: 'To', 3: 'Asset Name', 4: 'Amount' }
+        : ctype === 31 ? { 1: 'From (owner)', 2: 'Contract Address', 3: 'Call Value', 4: 'Call Data', 5: 'Token Value', 6: 'Token ID' }
+        : { 1: 'Owner' };
       let v;
-      if (k.wt === 2) { const x = b.slice(k.vs, k.ve); v = (x.length === 21 && x[0] === 0x41) ? await tronB58(x) : (ctype === 31 && k.num === 4) ? await call(x) : '0x' + b2h(x); }
+      if (k.wt === 2) {
+        const x = b.slice(k.vs, k.ve);
+        if (ctype === 2 && k.num === 3) { T.asset = esc(utf(x) ?? '0x' + b2h(x)); v = T.asset; }
+        else if (ctype === 31 && k.num === 4) { T.data = x; T.at = k.start; v = await call(x); }
+        else if (x.length === 21 && x[0] === 0x41) { v = await tronB58(x); if (ctype === 31 && k.num === 2) T.contract = v; }
+        else v = '0x' + b2h(x);
+      }
       else if (k.num === 3 && (ctype === 1 || ctype === 31)) v = trx(k.v);
+      else if (k.num === 4 && ctype === 2) v = `${k.v} raw units${T.asset ? ' of ' + T.asset : ''}`;
       else v = String(k.v);
       add(N[k.num] || `Field #${k.num}`, v, k.start, k.ve, C.out);
     };
@@ -818,12 +1048,21 @@
         }
       } else add(`Field #${f.num}`, f.wt === 2 ? '0x' + b2h(sl) : String(f.v), f.start, f.ve, C.mut);
     }
+    if (ctype === 31 && T.data && T.contract) {
+      const tl = await tronTransfer(T.contract, T.data);
+      if (tl) {
+        add('Token Contract', tl.contract, T.at, T.at + T.data.length, C.wit);
+        add('Token Transfer', tl.text, T.at, T.at + T.data.length, C.out);
+      }
+    }
     return { segs: S, id: b2h(await sha256(b)) };
   }
   async function showTron(b, meta) {
     const { segs, id } = await tronDecode(b);
     renderResults(b, segs, { chain: 'tron' }); $('outputGrid').style.display = 'grid';
     const rows = [['TxID = SHA-256(raw_data)', id]];
+    const amtRow = segVal(segs, /^Token Transfer$/) || segVal(segs, /^Amount$/) || segVal(segs, /^Call Value$/);
+    if (amtRow) rows.push(['Amount', amtRow]);
     if (meta && meta.tx) {
       if (meta.tx.txID && meta.tx.txID !== id) rows.push(['WARNING', 'Computed TxID differs from the one the server reported']);
       rows.push(['Result', (meta.tx.ret && meta.tx.ret[0] && meta.tx.ret[0].contractRet) || 'unknown'], ['Signatures', String((meta.tx.signature || []).length)]);
@@ -911,16 +1150,21 @@
   const u64 = (d, p) => { let v = 0n; for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(d[p + i]); return v; };
   const u32 = (d, p) => (d[p] | d[p + 1] << 8 | d[p + 2] << 16 | d[p + 3] << 24) >>> 0;
   function describeIx(prog, d) {
-    if (prog === SYS && d.length === 12 && u32(d, 0) === 2) return `Transfer ${Number(u64(d, 4)) / 1e9} SOL`;
+    if (prog === SYS && d.length === 12 && u32(d, 0) === 2) return `Transfer ${fmtUnits(u64(d, 4).toString(), 9)} SOL (${u64(d, 4)} lamports)`;
+    if (prog === SYS && d.length === 52 && u32(d, 0) === 0) return `Create account with ${fmtUnits(u64(d, 44).toString(), 9)} SOL and ${u64(d, 36)} bytes of space`;
+    if (prog === SYS && d.length === 12 && u32(d, 0) === 8) return `Allocate ${u64(d, 4)} bytes`;
     if ((prog === TOKEN || prog === TOKEN22) && d[0] === 3 && d.length === 9) return `Token Transfer, ${u64(d, 1)} raw units`;
     if ((prog === TOKEN || prog === TOKEN22) && d[0] === 12 && d.length === 10) return `Token TransferChecked, ${u64(d, 1)} raw units, ${d[9]} decimals`;
+    if ((prog === TOKEN || prog === TOKEN22) && d[0] === 7 && d.length === 10) return `Token MintTo, ${u64(d, 1)} raw units`;
+    if ((prog === TOKEN || prog === TOKEN22) && d[0] === 8 && d.length === 10) return `Token Burn, ${u64(d, 1)} raw units`;
+    if ((prog === TOKEN || prog === TOKEN22) && d[0] === 9 && d.length === 2) return 'Token CloseAccount';
     if (prog === CB && d[0] === 2 && d.length === 5) return `Set compute unit limit: ${u32(d, 1)}`;
     if (prog === CB && d[0] === 3 && d.length === 9) return `Set compute unit price: ${u64(d, 1)} micro-lamports per CU (priority fee)`;
     if (prog === MEMO) return 'Memo: ' + esc(new TextDecoder().decode(d));
     return d.length ? '0x' + b2h(d) : '(empty)';
   }
   function solDecode(b) {
-    const S = [], keys = []; let o = 0;
+    const S = [], keys = [], ixs = []; let o = 0;
     const add = (label, value, len, color) => { if (o + len > b.length) throw new Error('Unexpected end of Solana tx while reading ' + label); S.push({ id: S.length, label, value, start: o, end: o + len, color }); o += len; };
     const cu = (label, color) => { const r = leb(b, o); add(label, String(r.v), r.n, color); return Number(r.v); };
     const nSig = cu('Signature Count', C.ver);
@@ -938,12 +1182,15 @@
     add('Recent Blockhash', b58enc(b.slice(o, o + 32)), 32, C.lock);
     const nIx = cu('Instruction Count', C.out);
     for (let i = 0; i < nIx; i++) {
-      const prog = keys[b[o]];
+      const progIdx = b[o], prog = keys[progIdx];
       add(`Instruction #${i} Program`, `${prog || 'lookup-table account'}${SOLPROG[prog] ? ' (' + SOLPROG[prog] + ')' : ''}`, 1, C.out);
       const na = cu(`Instruction #${i} Account Count`, C.out);
-      add(`Instruction #${i} Account Indices`, Array.from(b.slice(o, o + na)).map(x => keys[x] ? keys[x].slice(0, 6) + '…' : 'lookup#' + (x - nKeys)).join(', ') || '(none)', na, C.out);
+      const accts = Array.from(b.slice(o, o + na));
+      add(`Instruction #${i} Account Indices`, accts.map(x => keys[x] ? keys[x].slice(0, 6) + '…' : 'lookup#' + (x - nKeys)).join(', ') || '(none)', na, C.out);
       const dl = cu(`Instruction #${i} Data Length`, C.out);
-      add(`Instruction #${i} Data`, describeIx(prog, b.slice(o, o + dl)), dl, C.out);
+      const data = b.slice(o, o + dl);
+      add(`Instruction #${i} Data`, describeIx(prog, data), dl, C.out);
+      ixs.push({ prog, progIdx, accts, data });
     }
     if (ver !== 'legacy') {
       const nl = cu('Address Table Lookup Count', C.wit);
@@ -954,11 +1201,18 @@
       }
     }
     if (o < b.length) add('Trailing Bytes', b2h(b.slice(o)), b.length - o, C.mut);
-    return { segs: S, keys };
+    return { segs: S, keys, ixs };
   }
-  function showSol(b, r) {
-    const d = solDecode(b); renderResults(b, d.segs, { chain: 'sol' }); $('outputGrid').style.display = 'grid';
-    if (!r) return show('<h2>Solana transaction</h2>' + note('Decoded from raw bytes only. Paste the signature to also see fee, status and balance changes.'));
+  async function showSol(b, r) {
+    const d = solDecode(b);
+    renderResults(b, d.segs, { chain: 'sol' });
+    $('outputGrid').style.display = 'grid';
+    try { await solDecorate(b, d); } catch (e) { /* amounts stay in raw units */ }
+    const rw = solRewriteUI(b, d);
+    if (!r) {
+      show('<h2>Solana transaction</h2>' + note('Decoded from raw bytes only. Paste the signature to also see fee, status and balance changes.') + rw);
+      return;
+    }
     const m = r.meta || {}, nm = i => d.keys[i] ? d.keys[i] : 'lookup-table account #' + (i - d.keys.length);
     const ch = [];
     (m.postBalances || []).forEach((p, i) => { const dl = p - (m.preBalances || [])[i]; if (dl) ch.push([nm(i), (dl > 0 ? '+' : '') + (dl / 1e9).toFixed(9) + ' SOL']); });
@@ -967,12 +1221,219 @@
     show('<h2>Solana transaction</h2>' + kv([
       ['Status', m.err ? 'Failed: ' + JSON.stringify(m.err) : 'Success'], ['Slot', String(r.slot)], ['Block time', fmtTime(r.blockTime)],
       ['Fee', ((m.fee || 0) / 1e9) + ' SOL'], ['Compute units used', m.computeUnitsConsumed != null ? String(m.computeUnitsConsumed) : '—'], ['Fee payer', d.keys[0]]
-    ]) + sub('SOL balance changes') + (ch.length ? tbl(['Account', 'Change'], ch) : note('none')) + (tk.length ? sub('Token balance changes') + tbl(['Owner', 'Mint', 'Change'], tk) : ''));
+    ]) + sub('SOL balance changes') + (ch.length ? tbl(['Account', 'Change'], ch) : note('none')) + (tk.length ? sub('Token balance changes') + tbl(['Owner', 'Mint', 'Change'], tk) : '') + rw);
   }
+  async function solDecorate(b, d) {
+    let tx;
+    try { tx = solParse(b); } catch (e) { return; }
+    const out = [];
+    d.ixMeta = d.ixMeta || {};
+    for (let i = 0; i < tx.ixs.length; i++) {
+      const ix = tx.ixs[i], k = SOL_IX_KIND(ix.progKey, ix.data);
+      if (!k) continue;
+      if (k.kind === 'sol') {
+        out[i] = `Transfer ${fmtUnits(u64(ix.data, 4).toString(), 9)} SOL`;
+        d.ixMeta[i] = { dec: 9, sym: 'SOL' };
+        continue;
+      }
+      let mint = null, dec = k.dec;
+      try {
+        if (ix.data[0] === 12) mint = tx.keys[ix.accts[1]] ? b58enc(tx.keys[ix.accts[1]]) : null;
+        else if (tx.keys[ix.accts[1]]) {
+          const ai = await sc('getAccountInfo', [b58enc(tx.keys[ix.accts[1]]), { encoding: 'jsonParsed' }]);
+          const inf = ai && ai.value && ai.value.data && ai.value.data.parsed && ai.value.data.parsed.info;
+          mint = (inf && inf.mint) || null;
+        }
+      } catch (e) { /* rate limited */ }
+      const meta = mint ? await solMintMeta(mint) : null;
+      if (dec == null && meta) dec = meta.dec;
+      const sym = (meta && meta.sym) || '';
+      out[i] = `${fmtUnits(u64(ix.data, 1).toString(), dec == null ? 0 : dec)} ${sym || 'SPL token'}`
+        + (mint ? ' (mint ' + mint.slice(0, 6) + '…' + mint.slice(-4) + ')' : '')
+        + (dec == null ? ', decimals unknown so this is raw units' : '');
+      d.ixMeta[i] = { dec, sym };
+    }
+    let changed = false;
+    out.forEach((text, i) => {
+      if (!text) return;
+      if (d.segs.some(x => x.label === `Instruction #${i} Transfer`)) return;
+      const pos = d.segs.findIndex(x => x.label === `Instruction #${i} Data`);
+      if (pos < 0) return;
+      d.segs.splice(pos + 1, 0, { id: 0, label: `Instruction #${i} Transfer`, value: text, start: d.segs[pos].end, end: d.segs[pos].end, color: C.out });
+      changed = true;
+    });
+    if (changed) {
+      d.segs.forEach((x, n) => x.id = n);
+      window.renderResults(b, d.segs, { chain: 'sol' });
+    }
+  }
+  function solParse(b) {
+    let o = 0;
+    const cu = () => { const r = leb(b, o); o += r.n; return Number(r.v); };
+    const nSig = cu();
+    const sigs = [];
+    for (let i = 0; i < nSig; i++) { if (o + 64 > b.length) throw new Error('Signature ' + i + ' runs past the end of the bytes'); sigs.push(b.slice(o, o + 64)); o += 64; }
+    if (o + 3 > b.length) throw new Error('The bytes end before the message header');
+    let version = 'legacy';
+    if (b[o] & 0x80) { version = b[o] & 0x7f; o += 1; }
+    const header = { nReq: b[o], roS: b[o + 1], roU: b[o + 2] }; o += 3;
+    const nKeys = cu();
+    const keys = [];
+    for (let i = 0; i < nKeys; i++) { if (o + 32 > b.length) throw new Error('Account key ' + i + ' runs past the end of the bytes'); keys.push(b.slice(o, o + 32)); o += 32; }
+    if (o + 32 > b.length) throw new Error('The recent blockhash is missing');
+    const blockhash = b.slice(o, o + 32); o += 32;
+    const nIx = cu();
+    const ixs = [];
+    for (let i = 0; i < nIx; i++) {
+      if (o >= b.length) throw new Error('Instruction ' + i + ' is missing');
+      const prog = b[o]; o += 1;
+      const na = cu(); const accts = Array.from(b.slice(o, o + na)); o += na;
+      const dl = cu(); const data = b.slice(o, o + dl); o += dl;
+      ixs.push({ prog, progKey: keys[prog] ? b58enc(keys[prog]) : null, accts, data });
+    }
+    const lookups = [];
+    if (version !== 'legacy') {
+      const nl = cu();
+      for (let i = 0; i < nl; i++) {
+        const table = b.slice(o, o + 32); o += 32;
+        const nw = cu(); const w = Array.from(b.slice(o, o + nw)); o += nw;
+        const nr = cu(); const r = Array.from(b.slice(o, o + nr)); o += nr;
+        lookups.push({ table, w, r });
+      }
+    }
+    if (o > b.length) throw new Error('The bytes end in the middle of the transaction');
+    return { sigs, version, header, keys, blockhash, ixs, lookups, trailing: b.slice(o) };
+  }
+  const solCu16 = n => { const out = []; let v = n; do { let x = v & 0x7f; v >>= 7; if (v) x |= 0x80; out.push(x); } while (v); return Uint8Array.from(out); };
+  function solSerialize(tx) {
+    const parts = [solCu16(tx.sigs.length)];
+    tx.sigs.forEach(x => parts.push(x.length === 64 ? x : new Uint8Array(64)));
+    if (tx.version !== 'legacy') parts.push(Uint8Array.from([0x80 | Number(tx.version)]));
+    parts.push(Uint8Array.from([tx.header.nReq, tx.header.roS, tx.header.roU]));
+    parts.push(solCu16(tx.keys.length));
+    tx.keys.forEach(x => parts.push(x));
+    parts.push(tx.blockhash);
+    parts.push(solCu16(tx.ixs.length));
+    tx.ixs.forEach(ix => {
+      parts.push(Uint8Array.from([ix.prog]));
+      parts.push(solCu16(ix.accts.length));
+      parts.push(Uint8Array.from(ix.accts));
+      parts.push(solCu16(ix.data.length));
+      parts.push(ix.data);
+    });
+    if (tx.version !== 'legacy') {
+      parts.push(solCu16(tx.lookups.length));
+      tx.lookups.forEach(l => {
+        parts.push(l.table);
+        parts.push(solCu16(l.w.length)); parts.push(Uint8Array.from(l.w));
+        parts.push(solCu16(l.r.length)); parts.push(Uint8Array.from(l.r));
+      });
+    }
+    const total = parts.reduce((n, x) => n + x.length, 0);
+    const out = new Uint8Array(total);
+    let at = 0;
+    parts.forEach(x => { out.set(x, at); at += x.length; });
+    return out;
+  }
+  const leU64 = v => { const o = new Uint8Array(8); let n = BigInt(v); for (let i = 0; i < 8; i++) { o[i] = Number(n & 0xffn); n >>= 8n; } return o; };
+  const SOL_IX_KIND = (prog, data) => {
+    if (prog === SYS && data.length === 12 && u32(data, 0) === 2) return { kind: 'sol', at: 4, dec: 9 };
+    if ((prog === TOKEN || prog === TOKEN22) && data.length === 9 && data[0] === 3) return { kind: 'token', at: 1, dec: null };
+    if ((prog === TOKEN || prog === TOKEN22) && data.length === 10 && data[0] === 12) return { kind: 'token', at: 1, dec: data[9] };
+    return null;
+  };
+  function solRewrite(b, edit) {
+    const tx = solParse(b);
+    const ix = tx.ixs[edit.index];
+    if (!ix) throw new Error('Instruction #' + edit.index + ' does not exist');
+    const k = SOL_IX_KIND(ix.progKey, ix.data);
+    if (!k) throw new Error('Instruction #' + edit.index + ' is not a SOL or SPL token transfer');
+    if (edit.amount != null) {
+      const nd = Uint8Array.from(ix.data);
+      nd.set(leU64(edit.amount), k.at);
+      ix.data = nd;
+    }
+    if (edit.recipient) {
+      const nb = b58dec(edit.recipient);
+      if (nb.length !== 32) throw new Error('The new recipient is not a 32-byte base58 public key');
+      const oldLen = tx.keys.length;
+      let idx = tx.keys.findIndex(x => b2h(x) === b2h(nb));
+      if (idx < 0) {
+        idx = oldLen - tx.header.roU;
+        tx.keys.splice(idx, 0, nb);
+        tx.ixs.forEach(x => {
+          if (x.prog < oldLen && x.prog >= idx) x.prog += 1;
+          x.accts = x.accts.map(a => (a < oldLen && a >= idx) ? a + 1 : a);
+        });
+      }
+      const destPos = ix.data[0] === 12 ? 2 : 1;
+      if (ix.accts.length <= destPos) throw new Error('Instruction #' + edit.index + ' has no destination account');
+      ix.accts[destPos] = idx;
+    }
+    tx.sigs = tx.sigs.map(() => new Uint8Array(64));
+    return solSerialize(tx);
+  }
+  const b64enc = u8 => { let out = ''; for (let i = 0; i < u8.length; i += 0x8000) out += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(out); };
+  const decToRaw = (txt, dec) => {
+    const t = String(txt).trim();
+    if (!/^\d+(\.\d+)?$/.test(t)) throw new Error('Put the amount as a plain number, for example 0.5');
+    const parts = t.split('.');
+    const whole = parts[0], frac = parts[1] || '';
+    const d = dec == null ? 0 : dec;
+    if (frac.length > d) throw new Error('That amount has more than ' + d + ' decimal places');
+    return BigInt(whole || '0') * (10n ** BigInt(d)) + BigInt(frac.padEnd(d, '0') || '0');
+  };
+  function solRewriteUI(b, d) {
+    const opts = [], ixMeta = {};
+    d.ixs.forEach((ix, i) => {
+      const k = SOL_IX_KIND(ix.prog, ix.data);
+      if (!k) return;
+      const dm = d.ixMeta && d.ixMeta[i] ? d.ixMeta[i] : null;
+      const dec = k.kind === 'sol' ? 9 : (dm && dm.dec != null ? dm.dec : (k.dec != null ? k.dec : null));
+      const sym = k.kind === 'sol' ? 'SOL' : ((dm && dm.sym) || 'token units');
+      ixMeta[i] = { dec };
+      const now = k.kind === 'sol' ? fmtUnits(u64(ix.data, 4).toString(), 9) + ' SOL'
+        : dec != null ? fmtUnits(u64(ix.data, 1).toString(), dec) + ' ' + sym : u64(ix.data, 1) + ' raw units';
+      opts.push(`<option value="${i}">#${i} ${esc(SOLPROG[ix.prog] || 'program')} transfer: ${esc(now)}</option>`);
+    });
+    if (!opts.length) return note('No SOL or SPL token transfer instruction here, so there is no amount to rewrite.');
+    window.__solTx = { bytes: b, hex: b2h(b), ixMeta, sigCount: solParse(b).sigs.length };
+    return sub('Rewrite this transaction') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">' +
+      '<select id="solIx" style="background:var(--panel);color:var(--text);border:1px solid var(--border);padding:8px;border-radius:6px;font-size:.85rem">' + opts.join('') + '</select>' +
+      '<input id="solAmt" placeholder="New amount (optional)" style="background:var(--panel);color:var(--text);border:1px solid var(--border);padding:8px;border-radius:6px;font-size:.85rem;width:180px">' +
+      '<input id="solTo" placeholder="New recipient key (optional)" style="background:var(--panel);color:var(--text);border:1px solid var(--border);padding:8px;border-radius:6px;font-size:.85rem;width:300px">' +
+      '<button onclick="window.solDoRewrite()">Rewrite</button></div>' +
+      '<div id="solOut" style="margin-top:10px"></div>' +
+      note('The amount uses the unit shown in the list: SOL for a System transfer, the token decimals for an SPL transfer. A new recipient must be a base58 public key (for an SPL transfer it must be the token account, not the wallet). The rewrite clears all signatures, so the result is unsigned: sign it with the fee payer key, and expect a fresh blockhash, before you broadcast.');
+  }
+  window.solDoRewrite = function () {
+    const out = $('solOut'), st = window.__solTx;
+    if (!out || !st) return;
+    try {
+      const idx = Number(($('solIx') || {}).value || 0);
+      const amtTxt = (($('solAmt') || {}).value || '').trim();
+      const toTxt = (($('solTo') || {}).value || '').trim();
+      if (!amtTxt && !toTxt) throw new Error('Put a new amount, a new recipient, or both.');
+      const edit = { index: idx };
+      if (amtTxt) {
+        const dec = st.ixMeta[idx] && st.ixMeta[idx].dec != null ? st.ixMeta[idx].dec : 0;
+        edit.amount = decToRaw(amtTxt, dec);
+      }
+      if (toTxt) edit.recipient = toTxt;
+      const nb = solRewrite(st.bytes, edit);
+      out.innerHTML = kv([
+        ['Original size', st.bytes.length + ' bytes'], ['New size', nb.length + ' bytes'],
+        ['Signature state', 'cleared: all ' + st.sigCount + ' signature(s) are zero bytes'],
+        ['Base64 (unsigned)', H('<span style="user-select:all">' + esc(b64enc(nb)) + '</span>')],
+        ['Hex (unsigned)', H('<span style="user-select:all;word-break:break-all">' + esc(b2h(nb)) + '</span>')]
+      ]) + note('Nothing is signed or sent here. Sign this message with the fee payer key before you broadcast it.');
+    } catch (e) { out.innerHTML = '<div class="field-val" style="color:#fda4af">' + esc(e.message) + '</div>'; }
+  };
   async function solHash(sig) {
     const r = await sc('getTransaction', [sig, { encoding: 'base64', maxSupportedTransactionVersion: 0 }]);
     if (!r) throw new Error('Solana transaction not found (wrong signature, or the public RPC no longer keeps that old history)');
-    const b = Uint8Array.from(atob(r.transaction[0]), c => c.charCodeAt(0)); window.fetchedRawHex = b2h(b); showSol(b, r);
+    const b = Uint8Array.from(atob(r.transaction[0]), c => c.charCodeAt(0)); window.fetchedRawHex = b2h(b); await showSol(b, r);
   }
   async function solWallet(a) {
     const [bal, acc, sigs, toks] = await Promise.all([sc('getBalance', [a]), sc('getAccountInfo', [a, { encoding: 'base64', dataSlice: { offset: 0, length: 0 } }]), sc('getSignaturesForAddress', [a, { limit: 25 }]), sc('getTokenAccountsByOwner', [a, { programId: TOKEN }, { encoding: 'jsonParsed' }]).catch(() => null)]);
@@ -1225,9 +1686,9 @@
         case 'xmr-hash': await xmrHash(s); syncUrl(s); break;
         case 'tron-raw': window.fetchedRawHex = null; await showTron(rawBytes(), null); break;
         case 'xmr-raw': showXmr(rawBytes()); break;
-        case 'sol-raw-hex': showSol(rawBytes(), null); break;
+        case 'sol-raw-hex': await showSol(rawBytes(), null); break;
         case 'sol-sig': await solHash(s); syncUrl(s); break;
-        case 'sol-raw-b64': showSol(Uint8Array.from(atob(s), c => c.charCodeAt(0)), null); break;
+        case 'sol-raw-b64': await showSol(Uint8Array.from(atob(s), c => c.charCodeAt(0)), null); break;
       }
     } catch (e) { hide(); grid.style.display = 'none'; hideSummary(); errBox.textContent = e.message; errBox.style.display = 'block'; }
   };
@@ -1296,7 +1757,7 @@
     try { await window.decodeTx(); } catch (e) { /* the decoder shows its own error */ }
   }
 
-  window.__chainExt = { b58enc, b58dec, tronB58, b58chk, leb, pbFields, xmrDecode, xmrB58, solDecode, tronDecode, classify, evmChainId };
+  window.__chainExt = { b58enc, b58dec, tronB58, b58chk, leb, pbFields, xmrDecode, xmrB58, solDecode, tronDecode, classify, evmChainId, solParse, solSerialize, solRewrite, solDecorate, evmTokenMeta, tronTokenMeta, solMintMeta, evmSchema, decorateEvm };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
