@@ -108,24 +108,95 @@
     .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
     footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; text-align: center; }
     footer a { color: var(--accent); text-decoration: none; }
+    .tabs { display: flex; gap: 4px; margin: 4px 0 0; border-bottom: 1px solid var(--border); }
+    .tab { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 18px; color: var(--muted); font-size: 0.95rem; }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .tabpanel { display: none; }
+    .tabpanel.active { display: block; }
+    .sample-grid { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 14px; }
+    .sample-grid button { padding: 6px 10px; font-size: 0.78rem; }
+    .sample-group-label { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; margin: 14px 0 0; }
+    #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(16px); background: #0b1220; color: var(--text); border: 1px solid var(--accent); padding: 10px 16px; border-radius: 8px; font-size: 0.85rem; line-height: 1.4; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 50; max-width: min(620px, 92vw); }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #toast .toast-line { display: block; }
+    #toast .toast-line + .toast-line { margin-top: 4px; color: var(--muted); }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
       <h1>Transaction Decoder &amp; Byte Visualizer</h1>
-      <p class="subtitle">100% client-side inspector for Bitcoin &amp; EVM transactions. Paste any Tx Hash, Explorer URL, or Raw Hex.</p>
+      <p class="subtitle">100% client-side inspector for Bitcoin, EVM chains, Tron, Solana &amp; Monero. Paste a Tx Hash, Explorer URL, Raw Hex, or a wallet address.</p>
     </header>
+
+    <div class="tabs" role="tablist" aria-label="Input type">
+      <button class="tab active" data-tab="tx" role="tab" aria-selected="true">Transactions</button>
+      <button class="tab" data-tab="wallets" role="tab" aria-selected="false">Wallets</button>
+    </div>
+
+    <div class="tabpanel active" data-panel="tx">
+      <div class="sample-group-label">Bitcoin</div>
+      <div class="sample-grid">
+        <button onclick="loadSample('legacy')">BTC legacy raw hex</button>
+        <button onclick="loadSample('segwit')">BTC SegWit raw hex</button>
+        <button onclick="loadSample('btcTxid')">BTC tx hash</button>
+      </div>
+      <div class="sample-group-label">Ethereum / EVM</div>
+      <div class="sample-grid">
+        <button onclick="loadSample('eth1559')">EIP-1559 (type 0x2)</button>
+        <button onclick="loadSample('evm2930')">EIP-2930 (type 0x1)</button>
+        <button onclick="loadSample('evm4844')">EIP-4844 blob (type 0x3)</button>
+        <button onclick="loadSample('evm7702')">EIP-7702 (type 0x4)</button>
+        <button onclick="loadSample('evmLegacy')">BSC legacy, native BNB</button>
+        <button onclick="loadSample('evmHash')">BSC USDT tx hash</button>
+      </div>
+      <div class="sample-group-label">Tron</div>
+      <div class="sample-grid">
+        <button onclick="loadSample('tronRaw')">TRC-20 transfer raw hex</button>
+        <button onclick="loadSample('tronHash')">TRC-20 transfer tx hash</button>
+      </div>
+      <div class="sample-group-label">Solana</div>
+      <div class="sample-grid">
+        <button onclick="loadSample('solLegacyRaw')">Legacy raw hex</button>
+        <button onclick="loadSample('solV1Raw')">Version 1 raw hex</button>
+        <button onclick="loadSample('solV1Sig')">Version 1 signature</button>
+        <button onclick="loadSample('solSig')">SPL transfer signature</button>
+        <button onclick="loadSample('solB64')">Version 1 base64</button>
+      </div>
+      <div class="sample-group-label">Monero</div>
+      <div class="sample-grid">
+        <button onclick="loadSample('xmrRaw')">Monero raw tx prefix (pruned)</button>
+        <button onclick="loadSample('xmrHash')">Transaction hash</button>
+      </div>
+    </div>
+
+    <div class="tabpanel" data-panel="wallets">
+      <div class="sample-group-label">Wallet addresses</div>
+      <div class="sample-grid">
+        <button onclick="loadSample('btcWallet')">Bitcoin</button>
+        <button onclick="loadSample('evmWallet')">Ethereum / BSC</button>
+        <button onclick="loadSample('tronWallet')">Tron</button>
+        <button onclick="loadSample('solWallet')">Solana</button>
+        <button onclick="loadSample('xmrWallet')">Monero</button>
+      </div>
+    </div>
 
     <div class="controls">
       <button class="primary" onclick="decodeTx()">Decode</button>
-      <button onclick="loadSample('legacy')">Sample: BTC Legacy</button>
-      <button onclick="loadSample('segwit')">Sample: BTC SegWit</button>
-      <button onclick="loadSample('eth1559')">Sample: ETH EIP-1559</button>
       <button onclick="clearAll()">Clear</button>
+      <select id="chainSel" title="Chain hint. Use it to force one chain when a 64-character hash could belong to another chain." style="background:var(--panel);color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:6px;font-size:.875rem">
+        <option value="auto">Auto-detect chain</option>
+        <option value="btc">Bitcoin</option>
+        <option value="eth">Ethereum</option>
+        <option value="bsc">BNB Smart Chain</option>
+        <option value="tron">Tron</option>
+        <option value="sol">Solana</option>
+        <option value="xmr">Monero</option>
+      </select>
     </div>
 
-    <textarea id="hexInput" placeholder="Paste a tx hash, explorer URL, or raw hex. Bitcoin, Ethereum, BNB Smart Chain, Base, Tron, Solana and Monero work too."></textarea>
+    <textarea id="hexInput" placeholder="Paste a transaction hash, explorer URL, raw hex, or wallet address. Bitcoin, EVM chains, Tron, Solana and Monero are supported."></textarea>
     <div id="errorBox" class="error"></div>
 
     <div id="summaryCard" class="summary" style="display:none;">
@@ -156,26 +227,69 @@
       &middot; Open Source
     </footer>
   </div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <script>
     const SAMPLES = {
       legacy: "01000000017b1eabe0209b1fe794124575ef807057c77ada2138ae4fa8d6c4de0398a14f3f00000000494830450221008949f0cb400094ad2b5eb399d59d01c14d73d8fe6e96df1a7150deb388ab8935022079656090d7f6bac4c9a94e0aad311a4268e082a725f8aeae0573fb12ff866a5f01ffffffff01f0ca052a010000001976a914cbc20a7664f2f69e5355aa427045bc15e7c6c77288ac00000000",
       segwit: "02000000000101595895ea20179de87052b4046dfe6fd515860505d6511a9004cf12a1f93cac7c0100000000ffffffff02404b4c0000000000160014d85c2b71d0060b09c9886aeb815e50991dda124d204e00000000000017a914748284390f9e263a4b766a75d0633c50426eb875870247304402203609e17b84f6a7d30c80bfa610b5b4542f32a8a0d5447a12fb1366d7f01cc44a0220573a954c4518331561406f90300e8f3358f51928d43c212a8caed02de67eebee0121025476c2e83188368da1ff3e292e7acafcdb3566bb0ad253f62fc70f07aadc61d300000000",
-      eth1559: "0x02f8720182012a843b9aca008506fc23ac0082520894d8da6bf26964af9d7eed9e03e53415d37aa96045880de0b6b3a764000080c001a028ef61340bd939bc2195fe537567866003e1a15d3c71ff63e1590620aa636276a067cbe9d8997f761aecb703304b3800ccf555c9f3dc64214b297fb1966a3b6d83"
-
     };
 
+    // One-click samples for every supported input type. Hash and address samples
+    // need the network; raw hex samples decode fully offline.
+    SAMPLES.btcTxid = 'f88d12dad2f92aed739e620ed3d7f403365ebec6dbba4b98e39675c959d0c0ff';
+    SAMPLES.evmHash = '0xcac596590f8b4e8089501b2983e98253403fc5c2bd07472ec3a24f776ae2c631';
+    SAMPLES.tronRaw = '0a021de72208308a13c7478ba8be4098fe84ffa5345aae01081f12a9010a31747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e54726967676572536d617274436f6e747261637412740a15411fe5ff7a261e526658de105fa7660802066680a9121541a614f803b6fd780986a42c78ec9c7f77e6ded13c2244a9059cbb0000000000000000000000411d881fb25976a9ee08d259333ec4c073a89bef8500000000000000000000000000000000000000000000000000000000012211d070efbd81ffa534900180dac409';
+    SAMPLES.tronHash = '2d18c23146277e195afc18e56d1220c8dfa8f6c137666432d99cac27cfbaaf88';
+    SAMPLES.solV1Sig = '4kGxiNRRbp1wwGdir5rs5EMCzm4vfC1aUYC3PHtBSsHasefj7SU5reDKCt4dFAWhNxHG1XphjbHNVNuBLn5fMSbD';
+    SAMPLES.solSig = 'SJ2MvGp6etAfsPe9cf79KEEeRoh7U7oZqgqVhwtZzd1BzyHLMrr9oLASfWzu3UFseBjdJahYR3GuXH8Uxq5C1DL';
+    SAMPLES.solV1Raw = '8101000d0f0000007fa15290411c8f08031887bfeeb9526c22a729f8069c4d3986120bed1ffd7648031c36d65210fdb292e0a21cb547e4143fc8baa2515e03e15c15566ea308dc076af00ff530765a4024ed858e6a719bf638ac776909b1a600e395d77f32d7182b63047804b9cd6a0566190d54e1cd58bcb8f21b47df2845715d3976ce1c004d0bcecef3656dbadfda9379d6ed0f7a739cc9258cc76fe7d5e13288c24ff72378e646f66d5a2355270055c0cad299c0310bc45c3b04f3e74c2e5d1ef90930d43402e425ab1ebf9aefb5144e17162333800d28cc6d6e271bf050ce78054dd1d2f1344807b9205201bc1733f238063d97320f5efd89044c570cd2181d1e882520be395a221b5098498464280e6bb6b09f777927ba334a3c426bf24e6de83d2ebff885c0f79b2d13b3b533cf1468af68e8f8bf3bfe1e2bd2618c64ea8e9f0d680c1c4a13b2f7278f4faa178f5b62b506e505df9ed07e2de09fc4c5bbed8caa4a052be70426b3efcac0d23ef9d61a0f713d7fcc3b8733dafb14edf79e385ae9458471b88d4fd14367e3f9695227149d06918bcca5428200e2791bf9b90adaa16ee974e1df2d1606f06c0d476ce5e2da686849b9bfe63d1f948e16fc6a8e0ecf1d71b05b12f1f89839a1cb7de9595dcd77d1c285d56a76c8f52b7de42e4f1f78da821f6c4adb2026101ec20328964a32abab136c5405b91f3ae38ee4f64cb6bde879b86838d20952c15c89d7e57b4eba7751974d36f4e9d28468a2682dfdfd2e4f8c567e0e6fd68a4520156de0c1f67f1b5a4f412c1e118265f23d02bda4738a23f83d7a2b0e63fae9df42fff87a949445e4a9774b758578efc1a8829d7efa4020385cf0accf069b8857feab8184fb687f634618c035dac439dc1aeb3b5598a0f0000000000106ddf6e1ee758fde18425dbce46ccddab61afc4d83b90d27febdf928d8a18bfc06ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9054a535a992921064d24e87160da387c7c35b5ddbc92bb81e41fa8404105448d4d65bbc0e77f7bca56ab2ad2b55a31b873d21682da349fcb4eb6ab6694dccc0e0c14defc825ec67694250818bb654065f4298d3156d571b4d4f8090c18e9a863890ba644fe1f55aa19f11cd2d2ec14d3233b6e0a4beaeef72b69858e21e170d6000000000000000000000000000000000000000000000000000000000000000041246ecc7d78fe81e41773a46965419937923a07644797df6f3eb514426010cbe54a709528839f61c0b9b86079891c139216e47a71b62fb73bec72169458745e000000000000000017750100ef06d0000f131c001711180019020c0001100f020304050f11120600131415160f0708f8c69e91e17587c8d5b51f080000000095e13de30000000000000000090018111205040a0b1314190c1a0d1b175df6823ce7e940b295e13de30000000076e0200800000000000e020000001817010000000000bb5eafc7ae63d7e693de890c6abd7b186b9fb4164d415c864e4e684d8e0b1e80adee1b618f59744d2b10e30a225c3a3e1d6b14e44b4d8dd6d302100547467904';
+    SAMPLES.solB64 = 'gQEADQ8AAAB/oVKQQRyPCAMYh7/uuVJsIqcp+AacTTmGEgvtH/12SAMcNtZSEP2ykuCiHLVH5BQ/yLqiUV4D4VwVVm6jCNwHavAP9TB2WkAk7YWOanGb9jisd2kJsaYA45XXfzLXGCtjBHgEuc1qBWYZDVThzVi8uPIbR98oRXFdOXbOHABNC87O82Vtut/ak3nW7Q96c5zJJYzHb+fV4TKIwk/3I3jmRvZtWiNVJwBVwMrSmcAxC8RcOwTz50wuXR75CTDUNALkJasev5rvtRROFxYjM4ANKMxtbicb8FDOeAVN0dLxNEgHuSBSAbwXM/I4Bj2XMg9e/YkETFcM0hgdHoglIL45WiIbUJhJhGQoDmu2sJ93eSe6M0o8QmvyTm3oPS6/+IXA95stE7O1M88UaK9o6Pi/O/4eK9JhjGTqjp8NaAwcShOy9yePT6oXj1titQblBd+e0H4t4J/ExbvtjKpKBSvnBCaz78rA0j751hoPcT1/zDuHM9r7FO33njha6UWEcbiNT9FDZ+P5aVInFJ0GkYvMpUKCAOJ5G/m5Ctqhbul04d8tFgbwbA1HbOXi2mhoSbm/5j0flI4W/GqODs8dcbBbEvH4mDmhy33pWV3Nd9HChdVqdsj1K33kLk8feNqCH2xK2yAmEB7CAyiWSjKrqxNsVAW5HzrjjuT2TLa96Hm4aDjSCVLBXInX5XtOundRl0029OnShGiiaC39/S5PjFZ+Dm/WikUgFW3gwfZ/G1pPQSweEYJl8j0CvaRziiP4PXorDmP66d9C//h6lJRF5Kl3S3WFeO/BqIKdfvpAIDhc8KzPBpuIV/6rgYT7aH9jRhjANdrEOdwa6ztVmKDwAAAAAAEG3fbh7nWP3hhCXbzkbM3athr8TYO5DSf+vfko2KGL/Abd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpBUpTWpkpIQZNJOhxYNo4fHw1td28kruB5B+oQEEFRI1NZbvA5397ylarKtK1WjG4c9IWgto0n8tOtqtmlNzMDgwU3vyCXsZ2lCUIGLtlQGX0KY0xVtVxtNT4CQwY6ahjiQumRP4fVaoZ8RzS0uwU0yM7bgpL6u73K2mFjiHhcNYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEEkbsx9eP6B5BdzpGllQZk3kjoHZEeX328+tRRCYBDL5UpwlSiDn2HAubhgeYkcE5IW5Hpxti+3O+xyFpRYdF4AAAAAAAAAABd1AQDvBtAADxMcABcRGAAZAgwAARAPAgMEBQ8REgYAExQVFg8HCPjGnpHhdYfI1bUfCAAAAACV4T3jAAAAAAAAAAAJABgREgUECgsTFBkMGg0bF132gjzn6UCyleE94wAAAAB24CAIAAAAAAAOAgAAABgXAQAAAAAAu16vx65j1+aT3okMar17GGuftBZNQVyGTk5oTY4LHoCt7hthj1l0TSsQ4woiXDo+HWsU5EtNjdbTAhAFR0Z5BA==';
+    SAMPLES.solLegacyRaw = '0115cfe9ca9104fe75fc4f6442eb9f0332eef23f34684148f848ce56e00ff892c979a928650c246f73ec8fad04891a6c05698c1be7bb3c0620a1de93e99097c7030100070ae77bd613709f1fcfd8cb643163e9b9f56897550c6daaa3520e3d190876befcfe72f1afb36929993a30f9e90830a6610d4164550a418693cc613aebf2fb232bb4b46598b1315951a879d834848729d4e5e7cd12e8c9001ab3d7970ee84d6ba40f00000000000000000000000000000000000000000000000000000000000000005f71db112616ebc4fa1b85aad7b01e48a6fce8de4890fee683d59353a0f84f188c97258f4e2489f1bb3d1029148e0d830b5a1399daff1084048e7bd8dbe9f8590306466fe5211732ffecadba72c39be7bc8ce5bbc5f7126b2c439b3a40000000c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61054a535a992921064d24e87160da387c7c35b5ddbc92bb81e41fa8404105448d06ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a94780d7a25936768e2f935247b4e3b491a64969bda09b523e0db26f6ecd5d0eaf0506000502a0860100050600010407030901010904020701000a0c4070a202000000000608007163632d33303339306531392d313763662d343566332d393332302d3439643132313038633564313a6275796261636b3a7230323863333462323330363862363438373033383734343463393363613666393339646264396131636630623738376661353165613230396539356362653764060009031027000000000000';
+    SAMPLES.xmrRaw = '020002020010a9d29807f0b3cc489c9221bb8901fdd750a7bd1a90bd03f39304c272a67ed14c9a01f349f705cc07e902e0414b97b16ba69f5621ca1b27ea30a9c1105f06015f170e8734de4615a47f32020010f392f04fd4509bf246b5951d98b006eefe02b1a30bcfaa04e9b9019045d99302f0c707c69a038c0bfc0ed521b75cedfcf6cce2d45adf891734853a9993d9295461c0f025eb3d93331573d3c50400035f35c8de0c93081c2f03d6a3be110fc226fed157e4eeb5591de73bcabac2523072000363812d96de9458cf7023bf6f056ec7ba1c36ff8bf9bf5e7e5d22f8b62f7e6bd8860003ebe27c9875a5677e33f8553ab0c30d2638ae8b617bc865667526c7e4c4ecae7a7e0003001a7dae6ac4db7eb51d336db1fcfaae4f95540653bea37261b535a4ed6ba7a8c5a30101fb807356ac7da5797543b09d9c17c99bfddb1bb59478cc6c7e37a75e2b776b480404a1996152c9dadae4cc154c563f92a8301a72a78c81b9d936635e23ce0501e7277893e3545ef52879d65dec5a67075a11888587875258ef3fef95f0b6b8bd9755c7eb94079c4a3cd5991bb680ace069325395e3781e8d25ba2460261304d500ef5a5892ec545fdf2dfb34b5755b0bdc003af8de4982c1fd9eddca80ce0a34dde4068098f3cb03b3112d90c83d68166e7edf5806bf4532fb5b0f1898bdc9658d7183d59b4c9b1cc9022eafeb2c11822036bf2b4137001f0fb0632fc50003e2da2c9ed672aa5225b4d346ffc09eb7b34a1dbe2d56cf8a3e5327385ba52560feeadac1a4345bc41002e3f58d9e5309057738d9601358e0097ecdeb0a4e475f90550d1cd3fcc4439d25388d95e9f2d2696c32be7ddf3813281cd499af7396135f8d05f890478a6915';
+    SAMPLES.xmrHash = 'dfba5350b360dd6086970e10df42319679c72272004e018fd102b484a45dcc48';
+    SAMPLES.btcWallet = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa';
+    SAMPLES.evmWallet = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
+    SAMPLES.tronWallet = 'TCssUYWFMxcx4CCY8bULbHRuxrC6jZX8Cb';
+    SAMPLES.solWallet = '7TRGFC2EcrPWf9SXBzNW5qLXXUvUjyyARp6iJ6uJqkKE';
+    SAMPLES.xmrWallet = '44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A';
+
+    const w64 = h => String(h).replace(/^0x/i, '').padStart(64, '0');
+    const demoTo = 'd8da6bf26964af9d7eed9e03e53415d37aa96045';
+    const demoUsdt = 'dac17f958d2ee523a2206206994597c13d831ec7';
+    const demoCall = 'a9059cbb' + w64(demoTo) + w64('0f4240');
+    SAMPLES.evm2930 = '0x01' + encodeRLP(['0x01', '0x2a', '0x06fc23ac00', '0x0ea60', '0x' + demoUsdt, '0x0', '0x' + demoCall, [['0x' + demoTo, ['0x' + '00'.repeat(31) + '01']]], '0x1', '0x' + '11'.repeat(32), '0x' + '22'.repeat(32)]);
+    SAMPLES.evm4844 = '0x03' + encodeRLP(['0x01', '0x2b', '0x3b9aca00', '0x6fc23ac00', '0x2dc6c0', '0x' + demoTo, '0x0', '0x', [], '0x3b9aca00', ['0x01' + 'ab'.repeat(31)], '0x1', '0x' + '11'.repeat(32), '0x' + '22'.repeat(32)]);
+    SAMPLES.evm7702 = '0x04' + encodeRLP(['0x01', '0x2c', '0x3b9aca00', '0x6fc23ac00', '0x5208', '0x' + demoTo, '0x0', '0x', [], [['0x01', '0x' + demoTo, '0x2a', '0x1', '0x' + '11'.repeat(32), '0x' + '22'.repeat(32)]], '0x1', '0x' + '11'.repeat(32), '0x' + '22'.repeat(32)]);
+    SAMPLES.evmLegacy = '0x' + encodeRLP(['0x01', '0x06fc23ac00', '0x5208', '0x' + demoTo, '0x0de0b6b3a7640000', '0x', '0x93', '0x' + '11'.repeat(32), '0x' + '22'.repeat(32)]);
+    SAMPLES.eth1559 = '0x02' + encodeRLP(['0x01', '0x2a', '0x3b9aca00', '0x6fc23ac00', '0x5208', '0x' + demoTo, '0x0de0b6b3a7640000', '0x', [], '0x1', '0x' + '11'.repeat(32), '0x' + '22'.repeat(32)]);
+
     function loadSample(type) {
+      if (!SAMPLES[type]) return;
       document.getElementById('hexInput').value = SAMPLES[type];
       decodeTx();
     }
 
     function clearAll() {
+      window.__decodeGen = (window.__decodeGen || 0) + 1;
+      window.__live = null;
+      window.fetchedRawHex = null;
+      window.__lastRender = null;
+      if (window.__tabValues && window.__activeTab) window.__tabValues[window.__activeTab] = '';
       document.getElementById('hexInput').value = '';
       document.getElementById('outputGrid').style.display = 'none';
       document.getElementById('errorBox').style.display = 'none';
+      document.getElementById('errorBox').textContent = '';
       hideSummary();
       const fb = document.getElementById('fetchedBox');
       if (fb) fb.style.display = 'none';
+      const ex = document.getElementById('extraBox');
+      if (ex) { ex.style.display = 'none'; ex.innerHTML = ''; }
+      const grid = document.getElementById('outputGrid');
+      const hm = document.getElementById('hexMap');
+      if (hm) hm.innerHTML = '';
+      const fl = document.getElementById('fieldList');
+      if (fl) fl.innerHTML = '';
+      if (grid) grid.style.display = 'none';
     }
 
     function hideSummary() {
@@ -270,6 +384,8 @@
       const segments = [];
       if (isTyped) segments.push({ id: 0, label: "ETH Tx Type", value: `0x0${type} (${schema.name})`, start: 0, end: 1, color: "var(--c-flag)" });
       const root = decodeRLP(bytes, isTyped ? 1 : 0);
+      if (root.end !== bytes.length) throw new Error(`This is not a complete EVM transaction: the RLP data ends at byte ${root.end}, but the input has ${bytes.length} bytes.`);
+      if (root.items.length !== schema.fields.length) throw new Error(`An EVM ${schema.name} transaction needs ${schema.fields.length} RLP fields, but this input has ${root.items.length}. It is truncated or not an EVM transaction.`);
       root.items.forEach((it, i) => {
         const spec = schema.fields[i] || [`Field #${i}`, 'h'];
         const label = spec[0], kind = spec[1];
@@ -332,6 +448,7 @@
       return '0x' + encodeRLP([q(tx.nonce), q(tx.gasPrice), q(tx.gas), tx.to || '0x', q(tx.value), hx(tx.input), q(tx.v), q(tx.r), q(tx.s)]);
     }
     async function decodeTx() {
+      const gen = window.__decodeGen;
       const errBox = document.getElementById('errorBox');
       const grid = document.getElementById('outputGrid');
       errBox.style.display = 'none';
@@ -352,13 +469,14 @@
 
                     let fetchedHex = null, lastErr = "no response";
           if (isEthHash) {
-            const rpcs = ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"];            
+            const rpcs = ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"];            
             for (const url of rpcs) {
               try {
                 const res = await fetch(url, {
                   method: "POST",
                   headers: { "Content-Type": "text/plain" },
-                  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionByHash", params: [`0x${txid}`] })
+                  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionByHash", params: [`0x${txid}`] }),
+                  ...(typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(15000) } : {})
                 });
                 const json = await res.json();
                 if (json.result) { fetchedHex = rebuildEthRawHex(json.result); break; }
@@ -371,7 +489,8 @@
               const res = await fetch("https://bitcoin-rpc.publicnode.com", {                
                 method: "POST",
                 headers: { "Content-Type": "text/plain" },
-                body: JSON.stringify({ jsonrpc: "1.0", id: 1, method: "getrawtransaction", params: [txid] })
+                body: JSON.stringify({ jsonrpc: "1.0", id: 1, method: "getrawtransaction", params: [txid] }),
+                ...(typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(15000) } : {})
               });
               const json = await res.json();
               if (json.result) fetchedHex = json.result;
@@ -380,16 +499,14 @@
             if (!fetchedHex) {
               for (const url of [`https://mempool.space/api/tx/${txid}/hex`, `https://blockstream.info/api/tx/${txid}/hex`]) {
                 try {
-                  const res = await fetch(url);
+                  const res = await fetch(url, (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(15000) } : {});
                   if (res.ok) { fetchedHex = (await res.text()).trim(); break; }
                 } catch (e) { lastErr = e.message; }
               }
             }
           }
 
-
-
-
+          if (gen != null && gen !== window.__decodeGen) return;
           if (!fetchedHex) {
             throw new Error(isEthHash
               ? `Auto-fetch failed (${lastErr}): You entered a 32-byte Ethereum Tx Hash (the transaction's ID), not the full raw RLP hex, and the public RPC didn't return raw bytes. On Etherscan, open the transaction -> click 'More Details' -> 'Get Raw Tx Hex' and paste that full string.`
@@ -404,7 +521,8 @@
         }
 
         if ((bytes[0] <= 0x04 && bytes[1] >= 0xc0) || bytes[0] >= 0xf7) {
-          renderResults(bytes, decodeEth(bytes), { chain: 'evm' });
+          if (gen != null && gen !== window.__decodeGen) return;
+          renderResults(bytes, decodeEth(bytes), { chain: 'evm', gen });
           grid.style.display = 'grid';
           return;
         }
@@ -476,9 +594,11 @@
           addSeg("Trailing / Extra Bytes", bytesToHex(bytes.slice(offset)), bytes.length - offset, "var(--muted)");
         }
 
-        renderResults(bytes, segments, { chain: 'btc' });
+        if (gen != null && gen !== window.__decodeGen) return;
+        renderResults(bytes, segments, { chain: 'btc', gen });
         grid.style.display = 'grid';
       } catch (e) {
+        if (gen != null && gen !== window.__decodeGen) return;
         errBox.textContent = e.message;
         errBox.style.display = 'block';
         grid.style.display = 'none';
@@ -503,6 +623,7 @@
       try { n = Number(BigInt(raw == null ? 0 : raw)) / Math.pow(10, d); } catch (e) { return String(raw) + ' raw units'; }
       if (!isFinite(n)) return String(raw) + ' raw units';
       if (Math.abs(n) >= 1e15) return String(raw) + ' raw units (too large to show exactly)';
+      if (n !== 0 && Math.abs(n) < 0.01) return n.toLocaleString('en-US', { maximumSignificantDigits: 6 });
       const mx = Math.min(d, 8);
       return n.toLocaleString('en-US', { minimumFractionDigits: Math.min(2, mx), maximumFractionDigits: mx });
     }
@@ -522,6 +643,7 @@
 
     function buildSummary(segments, ctx) {
       const rows = [];
+      const live = window.__live || {};
       if (ctx.chain === 'evm') {
         const idHex = segVal(segments, /^Chain ID$/);
         let id = idHex ? Number(idHex) : null;
@@ -550,7 +672,17 @@
           : `Sends ${valueTxt} to ${to.slice(0, 10)}…${to.slice(-6)}`;
         rows.push(['Action', action]);
         let feeTxt = 'Not shown in this transaction.';
-        try { feeTxt = `Up to ${fmtUnits((BigInt(gas) * BigInt(maxFee)).toString(), nat.dec)} ${nat.sym} (gas limit × max fee). The real fee is usually lower.`; } catch (e) {}
+        try {
+          const blobHashes = segVal(segments, /^Blob Versioned Hashes$/) || '';
+          const blobCount = Number((blobHashes.match(/^(\d+)/) || [])[1] || 0);
+          const maxBlobFee = segVal(segments, /^Max Fee Per Blob Gas \(wei\)$/);
+          let upper = BigInt(gas) * BigInt(maxFee);
+          if (blobCount && maxBlobFee) upper += BigInt(blobCount) * 131072n * BigInt(maxBlobFee);
+          feeTxt = `Up to ${fmtUnits(upper.toString(), nat.dec)} ${nat.sym} (gas limit × max fee${blobCount ? ' + blob gas' : ''}). The real fee is usually lower.`;
+        } catch (e) {}
+        if (live.feeWei != null) {
+          try { feeTxt = `${fmtUnits(live.feeWei, nat.dec)} ${nat.sym} (actual fee: gas used × effective gas price${live.blob ? ' + blob gas' : ''}, read from the chain)`; } catch (e) {}
+        }
         rows.push(['Fees paid', feeTxt]);
         const flags = [];
         const tokName = id === 56 || id === 97 ? 'BEP-20' : 'ERC-20';
@@ -560,7 +692,10 @@
         else if (data.startsWith('a9059cbb')) flags.push(`${tokName} token transfer. The token symbol and decimals could not be read from the chain.`);
         if (data && movedWei === 0n) flags.push(`No ${nat.sym} moves here, only contract data. Read the calldata before you trust it.`);
         if (gas && Number(gas) > 1000000) flags.push('High gas limit (' + Number(gas).toLocaleString() + '), which is unusual for a simple transfer.');
-        rows.push([flags.length ? 'Red flags' : 'Notes', flags.length ? flags.join(' ') : 'Nothing unusual in the bytes. Status and the real fee need a block explorer.']);
+        const plainNote = live.feeWei != null
+          ? 'Nothing unusual in the bytes. Status and the actual fee were read from the chain.'
+          : 'Nothing unusual in the bytes. Status and the real fee need a block explorer.';
+        rows.push([flags.length ? 'Red flags' : 'Notes', flags.length ? flags.join(' ') : plainNote]);
         return rows;
       }
       if (ctx.chain === 'tron') {
@@ -575,7 +710,9 @@
         rows.push(['Asset', token ? (contract || 'TRC-20 token') : 'TRX (native coin)']);
         rows.push(['Amount', token || amt || 'No transfer amount in this contract call.']);
         rows.push(['Action', (ct || 'Contract call') + (from ? ' · from ' + from : '') + (to && to !== from ? ' · to ' + to : '') + (callTo ? ' · contract ' + callTo : '')]);
-        rows.push(['Fees paid', segVal(segments, /^Fee Limit$/) ? 'Fee limit ' + segVal(segments, /^Fee Limit$/) + '. The real cost is bandwidth and energy.' : 'Not in the raw bytes. The fee comes from the block result.']);
+        const feeLimit = segVal(segments, /^Fee Limit$/);
+        const tronFee = live.feeSun != null ? `${(Number(live.feeSun) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 })} TRX (fee paid, from the block result)` : null;
+        rows.push(['Fees paid', tronFee || (feeLimit ? 'Fee limit ' + feeLimit + '. The real cost is bandwidth and energy.' : 'Not in the raw bytes. The fee comes from the block result.')]);
         rows.push(['Notes', 'Tron signs SHA-256 of the raw data, so the TxID can be recomputed from these bytes.']);
         return rows;
       }
@@ -585,7 +722,8 @@
         rows.push(['Chain', 'Solana']);
         const moved = segments.filter(s => /^Instruction #\d+ Transfer$/.test(s.label)).map(s => s.value);
         rows.push(['Action', moved.length ? `${n} instruction(s). ${moved.join('; ')}` : `${n} instruction(s). First: ${first || 'unknown'}`]);
-        rows.push(['Fees paid', 'Not in the bytes. The fee and the status come from the RPC when you paste a signature.']);
+        const solFee = live.feeLamports != null ? `${(Number(live.feeLamports) / 1e9).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 9 })} SOL (fee paid, from the RPC; the raw bytes do not carry it)` : null;
+        rows.push(['Fees paid', solFee || 'Not in the bytes. The fee and the status come from the RPC when you paste a signature.']);
         rows.push(['Notes', 'Account keys are public, so anyone can see which programs and wallets this transaction touches.']);
         return rows;
       }
@@ -611,7 +749,8 @@
           }
         });
         rows.push(['Action', `${ins} input(s) to ${outs} output(s), ${(total / 1e8).toFixed(8)} BTC in the outputs`]);
-        rows.push(['Fees paid', 'Not in the raw bytes. Fee = value of the spent outputs minus value of these outputs.']);
+        const btcFee = live.feeSats != null ? `${(Number(live.feeSats) / 1e8).toFixed(8)} BTC (miner fee, from the explorer; not in the raw bytes)` : null;
+        rows.push(['Fees paid', btcFee || 'Not in the raw bytes. Fee = value of the spent outputs minus value of these outputs.']);
         const scripts = segments.filter(s => /^Output #\d+ ScriptPubKey$/.test(s.label)).map(s => s.value);
         const type = h => h.startsWith('6a') ? 'OP_RETURN data' : h.startsWith('0014') ? 'P2WPKH (SegWit)' : h.startsWith('0020') ? 'P2WSH (SegWit)' : h.startsWith('5120') ? 'P2TR (Taproot)' : h.startsWith('a914') ? 'P2SH' : h.startsWith('76a914') ? 'P2PKH (legacy)' : 'non-standard script';
         const kinds = [...new Set(scripts.map(type))];
@@ -640,6 +779,10 @@
 
     function renderResults(bytes, segments, ctx) {
       ctx = ctx || { chain: 'btc' };
+      if (ctx.gen != null && ctx.gen !== window.__decodeGen) return;
+      const eb = document.getElementById('errorBox');
+      if (eb) { eb.textContent = ''; eb.style.display = 'none'; }
+      window.__lastRender = { bytes, segments, ctx };
       document.getElementById('byteCount').textContent = bytes.length;
       const hexMap = document.getElementById('hexMap');
       const fieldList = document.getElementById('fieldList');
@@ -648,7 +791,7 @@
       const fb = document.getElementById('fetchedBox');
       if (window.fetchedRawHex) {
         const h = window.fetchedRawHex;
-        fb.innerHTML = `<h2>Fetched Raw Hex (${h.replace(/^0x/i, '').length / 2} bytes) <button onclick="navigator.clipboard.writeText(window.fetchedRawHex)" style="float:right;padding:2px 8px;font-size:0.75rem">Copy</button></h2><div class="hex-map" style="user-select:all">${h}</div>`;
+        fb.innerHTML = `<h2>Fetched Raw Hex (${h.replace(/^0x/i, '').length / 2} bytes) <button onclick="navigator.clipboard.writeText(window.fetchedRawHex)" style="float:right;padding:2px 8px;font-size:0.75rem">Copy</button></h2><div class="hex-map" style="user-select:all">${escSum(h)}</div>`;
         fb.style.display = 'block';
       } else {
         fb.style.display = 'none';
@@ -679,10 +822,10 @@
         row.dataset.segId = seg.id;
         row.innerHTML = `
           <div class="field-top">
-            <span class="field-name" style="color:${seg.color}">${seg.label}</span>
+            <span class="field-name" style="color:${seg.color}">${escSum(seg.label)}</span>
             <span class="field-bytes">bytes [${seg.start}..${seg.end})</span>
           </div>
-          <div class="field-val">${seg.value}</div>
+          <div class="field-val">${escSum(seg.value)}</div>
         `;
         row.onmouseenter = () => highlight(seg.id, true);
         row.onmouseleave = () => highlight(seg.id, false);
@@ -692,6 +835,12 @@
 
       renderSummary(segments, ctx);
     }
+
+    window.refreshSummary = function (gen) {
+      if (gen != null && gen !== window.__decodeGen) return;
+      const lr = window.__lastRender;
+      if (lr) renderSummary(lr.segments, lr.ctx);
+    };
 
     let activeSeg = null;
     function highlight(id, active) {
@@ -736,6 +885,7 @@
   <script>
 (() => {
   const $ = id => document.getElementById(id);
+  const isStale = g => g != null && g !== window.__decodeGen;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const b2h = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
   const h2b = h => Uint8Array.from(h.match(/../g) || [], x => parseInt(x, 16));
@@ -778,17 +928,91 @@
   const box = () => { let x = $('extraBox'); if (!x) { x = document.createElement('div'); x.id = 'extraBox'; x.className = 'card'; x.style.cssText = 'display:none;margin-top:16px'; ($('fetchedBox') || $('errorBox')).after(x); } return x; };
   const show = html => { const x = box(); x.innerHTML = html; x.style.display = 'block'; };
   const hide = () => { box().style.display = 'none'; };
-  const jget = async (url, opt) => { const r = await fetch(url, opt); if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(url).host}`); return r.json(); };
+  let toastTimer = null;
+  let toastLines = [];
+  function resetToast() {
+    toastLines = [];
+    clearTimeout(toastTimer);
+    const el = document.getElementById('toast');
+    if (el) { el.classList.remove('show'); el.innerHTML = ''; }
+  }
+  function toast(msg) {
+    if (!msg) return;
+    if (toastLines.indexOf(msg) < 0) toastLines.push(msg);
+    if (toastLines.length > 3) toastLines.shift();
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.innerHTML = toastLines.map(m => `<span class="toast-line">${esc(m)}</span>`).join('');
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.classList.remove('show'); toastLines = []; }, 5600);
+  }
+  function setTab(name) {
+    const want = name === 'wallets' ? 'wallets' : 'tx';
+    document.querySelectorAll('.tab').forEach(b => {
+      const on = b.dataset.tab === want;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('active', p.dataset.panel === want));
+    const inp = $('hexInput');
+    if (inp) inp.placeholder = want === 'wallets'
+      ? 'Paste a wallet address. Bitcoin, EVM, Tron, Solana and Monero are supported.'
+      : 'Paste a transaction hash, explorer URL, or raw hex. Bitcoin, EVM chains, Tron, Solana and Monero are supported.';
+    window.__activeTab = want;
+  }
+  window.setTab = setTab;
+  function clearOutputForTab() {
+    // A manual tab switch starts a clean view. Programmatic tab switches during a
+    // decode use setTab() directly, so they do not cancel the lookup in flight.
+    window.__decodeGen = (window.__decodeGen || 0) + 1;
+    window.__live = null;
+    window.fetchedRawHex = null;
+    window.__lastRender = null;
+    window.__summaryRows = [];
+    const inp = $('hexInput');
+    if (inp) inp.value = '';
+    const grid = $('outputGrid');
+    if (grid) grid.style.display = 'none';
+    const eb = $('errorBox');
+    if (eb) { eb.style.display = 'none'; eb.textContent = ''; }
+    hideSummary();
+    hide();
+    const fb = $('fetchedBox');
+    if (fb) fb.style.display = 'none';
+    const hm = $('hexMap');
+    if (hm) hm.innerHTML = '';
+    const fl = $('fieldList');
+    if (fl) fl.innerHTML = '';
+    resetToast();
+  }
+
+  const fetchT = async (url, opt, ms) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try { return await fetch(url, { ...opt, signal: ctrl.signal }); }
+    finally { clearTimeout(timer); }
+  };
+  const jget = async (url, opt) => {
+    const r = await fetchT(url, opt, 15000);
+    if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(url).host}`);
+    return r.json();
+  };
   const rpc = async (urls, method, params, ct = 'text/plain') => {
-    let last;
+    let last, sawNull = false;
     for (const u of urls) {
       try {
-        const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': ct }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+        const r = await fetchT(u, { method: 'POST', headers: { 'Content-Type': ct }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }, 12000);
+        if (!r.ok) { last = new Error(`HTTP ${r.status} from ${new URL(u).host}`); continue; }
         const j = await r.json();
         if (j.error) { last = new Error(j.error.message || 'RPC error'); continue; }
+        if (j.result == null) { sawNull = true; last = null; continue; }
         return j.result;
-      } catch (e) { last = e; }
+      } catch (e) {
+        last = e && e.name === 'AbortError' ? new Error(`timeout from ${new URL(u).host}`) : e;
+      }
     }
+    if (last == null && sawNull) return null;
     throw last || new Error('no RPC response');
   };
 
@@ -813,14 +1037,17 @@
     '8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': ['USDC', 6],
     '42161:0xaf88d065e77c8cc2239327c5edb3a432268e5831': ['USDC', 6],
     '43114:0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e': ['USDC', 6],
-    'tron:tr7nhqjekqxgtci8q8zy4pl8otszgjlj6t': ['USDT', 6],
-    'tron:tekxitehnzsmses2xqrbj4w32run966rdz8': ['USDC', 6],
-    'sol:epjfwdd5aufqssqem2qn1xzybapc8g4weggkzwytdt1v': ['USDC', 6],
-    'sol:es9vmfrzacermjfrf4h2fyd4kconky11mcce8benwnyb': ['USDT', 6],
-    'sol:so11111111111111111111111111111111111111112': ['WSOL', 9],
-    'sol:dezxaz8z7pnrnrjjz3wxborgixca6xjnb7yab1ppb263': ['BONK', 5]
+    'tron:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t': ['USDT', 6],
+    'tron:TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8': ['USDC', 6],
+    'sol:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v': ['USDC', 6],
+    'sol:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB': ['USDT', 6],
+    'sol:So11111111111111111111111111111111111111112': ['WSOL', 9],
+    'sol:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263': ['BONK', 5]
   };
-  const tkey = (id, a) => String(id).toLowerCase() + ':' + String(a || '').toLowerCase();
+  const tkey = (id, a) => {
+    const chain = String(id).toLowerCase(), addr = String(a || '');
+    return chain + ':' + (chain === 'tron' || chain === 'sol' ? addr : addr.toLowerCase());
+  };
   function knownToken(id, a) { const k = KNOWN_TOKENS[tkey(id, a)]; return k ? { sym: k[0], dec: k[1], src: 'known token list' } : null; }
   function cachedToken(id, a) { return TOKENS[tkey(id, a)] || knownToken(id, a) || null; }
   function rememberToken(id, a, sym, dec, src) {
@@ -889,6 +1116,7 @@
     return c && h.length >= 8 + 64 * (c.amt + 1) ? { name: c.name, amt: c.amt, h } : null;
   };
   async function decorateEvm(bytes, segments, id) {
+    const gen = window.__decodeGen;
     const data = (segVal(segments, /^Calldata$/) || '').replace(/^0x/i, '').toLowerCase();
     const info = callInfo(data); if (!info) return;
     const toRaw = (segVal(segments, /^To Address$/) || '').replace(/^0x/i, '');
@@ -910,9 +1138,10 @@
       segments.push({ id: segments.length, label: 'Token Contract', value: `0x${toRaw}${meta ? ' (' + (meta.sym || 'token') + ', ' + meta.dec + ' decimals)' : ' (symbol and decimals unread)'}`, start: at0, end: at1, color: 'var(--c-wit)' });
       segments.push({ id: segments.length, label: 'Token Transfer', value: text, start: at0, end: at1, color: 'var(--c-out)' });
     }
+    if (isStale(gen)) return;
     segments.forEach((x, n) => x.id = n);
     window.__decorating = true;
-    try { baseRender(bytes, segments, { chain: 'evm' }); } finally { window.__decorating = false; }
+    try { baseRender(bytes, segments, { chain: 'evm', gen }); } finally { window.__decorating = false; }
   }
   async function tronTransfer(contract, x) {
     if (!contract || !x || x.length < 68) return null;
@@ -934,6 +1163,7 @@
   }
   const baseRender = window.renderResults;
   window.renderResults = function (bytes, segments, ctx) {
+    if (ctx && ctx.gen != null && ctx.gen !== window.__decodeGen) return;
     baseRender(bytes, segments, ctx);
     if (!ctx || ctx.chain !== 'evm' || window.__decorating) return;
     let id = Number(segVal(segments, /^Chain ID$/) || NaN);
@@ -947,8 +1177,8 @@
 
   // ---------- EVM (Ethereum + BSC) ----------
   const EVM = {
-    1: { name: 'Ethereum', sym: 'ETH', rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com', 'https://eth.drpc.org'] },
-    56: { name: 'BNB Smart Chain', sym: 'BNB', rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.binance.org', 'https://bsc.drpc.org'] }
+    1: { name: 'Ethereum', sym: 'ETH', rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org'] },
+    56: { name: 'BNB Smart Chain', sym: 'BNB', rpcs: ['https://bsc-dataseed.binance.org', 'https://bsc.drpc.org', 'https://bsc-rpc.publicnode.com'] }
   };
   const CHAINS = { 1: 'Ethereum', 10: 'Optimism', 56: 'BNB Smart Chain', 97: 'BSC Testnet', 100: 'Gnosis', 137: 'Polygon', 250: 'Fantom', 324: 'zkSync Era', 8453: 'Base', 42161: 'Arbitrum One', 43114: 'Avalanche C-Chain', 59144: 'Linea', 11155111: 'Sepolia (testnet)' };
   const evmChainId = b => {
@@ -969,20 +1199,47 @@
     } catch (e) { /* informational only */ }
   }
   async function evmHash(s, sel) {
-    const h = '0x' + s.replace(/^0x/i, '').toLowerCase(), ids = sel === 'bsc' ? [56] : sel === 'eth' ? [1] : [1, 56], errs = [];
+    const gen = window.__decodeGen;
+    const h = '0x' + s.replace(/^0x/i, '').toLowerCase();
+    const primary = sel === 'bsc' ? 56 : sel === 'eth' ? 1 : null;
+    const ids = primary ? [primary, ...[1, 56].filter(x => x !== primary)] : [1, 56];
+    const errs = [];
     for (const id of ids) {
       const c = EVM[id];
       try {
         const tx = await rpc(c.rpcs, 'eth_getTransactionByHash', [h]);
         if (!tx) { errs.push(`${c.name}: not found`); continue; }
         if (!['0x0', '0x1', '0x2', '0x3', '0x4'].includes(tx.type || '0x0')) throw new Error(`tx type ${tx.type} can't be rebuilt (supported: 0x0 legacy, 0x1 EIP-2930, 0x2 EIP-1559, 0x3 EIP-4844, 0x4 EIP-7702)`);
-        const hex = rebuildEthRawHex(tx); window.fetchedRawHex = hex;
-        const b = h2b(hex.slice(2)); renderResults(b, decodeEth(b), { chain: 'evm' }); $('outputGrid').style.display = 'grid';
-        show(`<h2>${esc(c.name)} transaction</h2>` + kv([['Network', `${c.name} (chain ID ${id})`], ['Status', tx.blockNumber ? 'Included in block ' + parseInt(tx.blockNumber, 16) : 'Pending (mempool)'], ['From (recovered by the node from the signature)', tx.from], ['Tx hash', h]]));
+        const receipt = await rpc(c.rpcs, 'eth_getTransactionReceipt', [h]).catch(() => null);
+        if (isStale(gen)) return;
+        const hex = rebuildEthRawHex(tx);
+        window.__live = null;
+        if (receipt && receipt.gasUsed) {
+          try {
+            const price = receipt.effectiveGasPrice || tx.gasPrice || tx.maxFeePerGas;
+            if (price) {
+              let feeWei = BigInt(receipt.gasUsed) * BigInt(price);
+              if (receipt.blobGasUsed && receipt.blobGasPrice) feeWei += BigInt(receipt.blobGasUsed) * BigInt(receipt.blobGasPrice);
+              window.__live = { feeWei: feeWei.toString(), status: receipt.status, blob: !!(receipt.blobGasUsed && receipt.blobGasPrice) };
+            }
+          } catch (e) { /* keep the gas-limit estimate */ }
+        }
+        window.fetchedRawHex = hex;
+        const b = h2b(hex.slice(2)); renderResults(b, decodeEth(b), { chain: 'evm', gen }); $('outputGrid').style.display = 'grid';
+        show(`<h2>${esc(c.name)} transaction</h2>` + kv([
+          ['Network', `${c.name} (chain ID ${id})`],
+          ['Status', receipt ? (receipt.status === '0x1' ? 'Success' : 'Failed') : tx.blockNumber ? 'Included in block ' + parseInt(tx.blockNumber, 16) : 'Pending (mempool)'],
+          ['From (recovered by the node from the signature)', tx.from],
+          ['Tx hash', h]
+        ]));
+        if (isStale(gen)) return;
+        const key = id === 56 ? 'bsc' : 'eth';
+        const cur = ($('chainSel') || {}).value;
+        if (cur !== key) { $('chainSel').value = key; toast(`Found this transaction on ${c.name}. Chain switched to ${c.name}.`); }
         return;
       } catch (e) { errs.push(`${c.name}: ${e.message}`); }
     }
-    throw new Error('Auto-fetch failed (' + errs.join(' · ') + '). Pick the right chain in the dropdown or paste the raw hex.');
+    throw new Error('The EVM lookup failed or the hash was not found on Ethereum or BNB Smart Chain (' + errs.join(' · ') + '). Check the hash, or paste the raw hex.');
   }
 
   // ---------- Tron ----------
@@ -1012,7 +1269,7 @@
       let v;
       if (k.wt === 2) {
         const x = b.slice(k.vs, k.ve);
-        if (ctype === 2 && k.num === 3) { T.asset = esc(utf(x) ?? '0x' + b2h(x)); v = T.asset; }
+        if (ctype === 2 && k.num === 3) { T.asset = utf(x) ?? '0x' + b2h(x); v = T.asset; }
         else if (ctype === 31 && k.num === 4) { T.data = x; T.at = k.start; v = await call(x); }
         else if (x.length === 21 && x[0] === 0x41) { v = await tronB58(x); if (ctype === 31 && k.num === 2) T.contract = v; }
         else v = '0x' + b2h(x);
@@ -1028,7 +1285,7 @@
       else if (f.num === 3) add('Ref Block Number', String(f.v), f.start, f.ve, C.ver);
       else if (f.num === 4) add('Ref Block Hash', b2h(sl), f.start, f.ve, C.ver);
       else if (f.num === 8) add('Expiration', fmtTime(Number(f.v) / 1000), f.start, f.ve, C.lock);
-      else if (f.num === 10) add('Memo / Data', esc(utf(sl) ?? '0x' + b2h(sl)), f.start, f.ve, C.flag);
+      else if (f.num === 10) add('Memo / Data', utf(sl) ?? '0x' + b2h(sl), f.start, f.ve, C.flag);
       else if (f.num === 14) add('Timestamp', fmtTime(Number(f.v) / 1000), f.start, f.ve, C.lock);
       else if (f.num === 18) add('Fee Limit', trx(f.v), f.start, f.ve, C.lock);
       else if (f.num === 11 && f.wt === 2) {
@@ -1038,7 +1295,7 @@
           else if (g.num === 2 && g.wt === 2) {
             add('Parameter (Any wrapper)', `${g.ve - g.vs} bytes`, g.start, g.vs, C.out);
             for (const h of pbFields(b, g.vs, g.ve)) {
-              if (h.num === 1 && h.wt === 2) add('Type URL', esc(utf(b.slice(h.vs, h.ve)) || '?'), h.start, h.ve, C.out);
+              if (h.num === 1 && h.wt === 2) add('Type URL', utf(b.slice(h.vs, h.ve)) || '?', h.start, h.ve, C.out);
               else if (h.num === 2 && h.wt === 2) {
                 add('Contract Value (wrapper)', `${h.ve - h.vs} bytes`, h.start, h.vs, C.out);
                 for (const k of pbFields(b, h.vs, h.ve)) await valueField(k);
@@ -1058,8 +1315,11 @@
     return { segs: S, id: b2h(await sha256(b)) };
   }
   async function showTron(b, meta) {
+    const gen = window.__decodeGen;
     const { segs, id } = await tronDecode(b);
-    renderResults(b, segs, { chain: 'tron' }); $('outputGrid').style.display = 'grid';
+    if (isStale(gen)) return;
+    window.__live = meta && meta.inf && meta.inf.fee != null ? { feeSun: meta.inf.fee } : null;
+    renderResults(b, segs, { chain: 'tron', gen }); $('outputGrid').style.display = 'grid';
     const rows = [['TxID = SHA-256(raw_data)', id]];
     const amtRow = segVal(segs, /^Token Transfer$/) || segVal(segs, /^Amount$/) || segVal(segs, /^Call Value$/);
     if (amtRow) rows.push(['Amount', amtRow]);
@@ -1072,8 +1332,10 @@
     show('<h2>Tron transaction</h2>' + kv(rows) + note('Tron signs SHA-256 of the raw_data bytes, so the TxID can be recomputed locally from the hex alone.'));
   }
   async function tronHash(s) {
+    const gen = window.__decodeGen;
     const id = s.replace(/^0x/i, '').toLowerCase(), post = p => jget('https://api.trongrid.io/wallet/' + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: id }) });
     const [tx, inf] = await Promise.all([post('gettransactionbyid'), post('gettransactioninfobyid').catch(() => null)]);
+    if (isStale(gen)) return;
     if (!tx || !tx.raw_data_hex) throw new Error('not found on Tron');
     window.fetchedRawHex = tx.raw_data_hex; await showTron(h2b(tx.raw_data_hex), { tx, inf });
   }
@@ -1085,9 +1347,11 @@
     }
   }
   async function tronGridWallet(a) {
+    const gen = window.__decodeGen;
     const T = 'https://api.trongrid.io/v1/accounts/' + a;
     const [acc, txs, tt] = await Promise.all([jget(T), jget(T + '/transactions?limit=20').catch(() => null), jget(T + '/transactions/trc20?limit=20').catch(() => null)]);
     const d = acc.data && acc.data[0];
+    if (isStale(gen)) return;
     if (!d) return show('<h2>Tron wallet</h2>' + kv([['Status', 'Not activated on-chain (has never received TRX or tokens)']]));
     const norm = async x => !x ? '—' : /^41[0-9a-f]{40}$/i.test(x) ? tronB58(h2b(x)) : x;
     const KNOWN = { TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t: ['USDT', 6] };
@@ -1104,6 +1368,7 @@
       flows[sym] = flows[sym] || { in: 0, out: 0 }; flows[sym][out ? 'out' : 'in'] += amt;
       return [txLink(t.transaction_id, 'tron'), sym, out ? 'out' : 'in', amt.toLocaleString(undefined, { maximumFractionDigits: 6 }), out ? t.to : t.from, fmtTime(t.block_timestamp / 1000)];
     });
+    if (isStale(gen)) return;
     show('<h2>Tron wallet</h2>' + kv([
       ['Address', a], ['TRX balance', ((d.balance || 0) / 1e6).toLocaleString() + ' TRX'],
       ['Created', fmtTime((d.create_time || 0) / 1000)], ['Last operation', fmtTime((d.latest_opration_time || 0) / 1000)],
@@ -1114,12 +1379,14 @@
   }
 
   async function tronScanWallet(a, why) {
+    const gen = window.__decodeGen;
     const B = 'https://apilist.tronscanapi.com/api/';
     const [acc, txs, tt] = await Promise.all([
       jget(B + 'account?address=' + a),
       jget(B + 'transaction?sort=-timestamp&count=true&limit=20&start=0&address=' + a).catch(() => null),
       jget(B + 'token_trc20/transfers?limit=20&start=0&sort=-timestamp&relatedAddress=' + a).catch(() => null)
     ]);
+    if (isStale(gen)) return;
     if (!acc || !acc.address) return show('<h2>Tron wallet</h2>' + kv([['Status', 'Not activated on-chain (has never received TRX or tokens)']]));
     const CT = { 1: 'Transfer', 2: 'TransferAsset', 4: 'Vote', 11: 'Freeze', 12: 'Unfreeze', 13: 'Withdraw', 30: 'Deploy', 31: 'Contract call', 54: 'FreezeV2', 55: 'UnfreezeV2' };
     const bal = (acc.trc20token_balances || []).slice(0, 8).map(o => `${o.tokenAbbr || o.tokenId}: ${(Number(o.balance) / 10 ** (o.tokenDecimal || 0)).toLocaleString()}`);
@@ -1133,6 +1400,7 @@
       flows[sym] = flows[sym] || { in: 0, out: 0 }; flows[sym][out ? 'out' : 'in'] += amt;
       return [txLink(t.transaction_id, 'tron'), sym, out ? 'out' : 'in', amt.toLocaleString(undefined, { maximumFractionDigits: 6 }), out ? t.to_address : t.from_address, fmtTime(t.block_ts / 1000)];
     });
+    if (isStale(gen)) return;
     show('<h2>Tron wallet</h2>' + kv([
       ['Address', a], ['TRX balance', ((acc.balance || 0) / 1e6).toLocaleString() + ' TRX'],
       ['Created', acc.date_created ? fmtTime(acc.date_created / 1000) : 'unknown'], ['Last operation', acc.latest_operation_time ? fmtTime(acc.latest_operation_time / 1000) : 'unknown'],
@@ -1143,7 +1411,7 @@
   }
 
   // ---------- Solana ----------
-  const SOLRPC = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'];
+  const SOLRPC = ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'];
   const sc = (m, p) => rpc(SOLRPC, m, p, 'application/json');
   const SYS = '11111111111111111111111111111111', TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', TOKEN22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', CB = 'ComputeBudget111111111111111111111111111111', MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
   const SOLPROG = { [SYS]: 'System Program', [TOKEN]: 'SPL Token', [TOKEN22]: 'Token-2022', ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL: 'Associated Token Account', [CB]: 'Compute Budget', [MEMO]: 'Memo' };
@@ -1160,13 +1428,72 @@
     if ((prog === TOKEN || prog === TOKEN22) && d[0] === 9 && d.length === 2) return 'Token CloseAccount';
     if (prog === CB && d[0] === 2 && d.length === 5) return `Set compute unit limit: ${u32(d, 1)}`;
     if (prog === CB && d[0] === 3 && d.length === 9) return `Set compute unit price: ${u64(d, 1)} micro-lamports per CU (priority fee)`;
-    if (prog === MEMO) return 'Memo: ' + esc(new TextDecoder().decode(d));
+    if (prog === MEMO) return 'Memo: ' + new TextDecoder().decode(d);
     return d.length ? '0x' + b2h(d) : '(empty)';
   }
   function solDecode(b) {
     const S = [], keys = [], ixs = []; let o = 0;
     const add = (label, value, len, color) => { if (o + len > b.length) throw new Error('Unexpected end of Solana tx while reading ' + label); S.push({ id: S.length, label, value, start: o, end: o + len, color }); o += len; };
     const cu = (label, color) => { const r = leb(b, o); add(label, String(r.v), r.n, color); return Number(r.v); };
+    if (b[0] === 0x81) {
+      // Solana v1: message first (0x81 prefix), signatures last. The instruction
+      // headers are grouped before the payloads, and the compute budget lives
+      // in a config value list instead of ComputeBudget instructions.
+      add('Version Prefix', 'v1 (0x81) — signatures come last', 1, C.flag);
+      if (o + 3 > b.length) throw new Error('The bytes end before the Solana v1 message header');
+      const vReq = b[o], vRoS = b[o + 1], vRoU = b[o + 2];
+      add('Message Header', `${vReq} signer(s) · ${vRoS} read-only signer(s) · ${vRoU} read-only non-signer(s)`, 3, C.ver);
+      if (o + 4 > b.length) throw new Error('The bytes end before the Solana v1 config mask');
+      const mask = (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+      if (mask & ~0x1f) throw new Error('Unsupported Solana v1 config mask 0x' + mask.toString(16));
+      if ((mask & 3) === 1 || (mask & 3) === 2) throw new Error('Invalid Solana v1 priority-fee mask 0x' + mask.toString(16));
+      const maskParts = [];
+      if (mask & 3) maskParts.push('priority fee (total lamports)');
+      if (mask & 4) maskParts.push('compute unit limit');
+      if (mask & 8) maskParts.push('loaded account data size limit');
+      if (mask & 16) maskParts.push('heap size');
+      add('Config Mask', `0x${mask.toString(16).padStart(8, '0')}${maskParts.length ? ' (' + maskParts.join(', ') + ')' : ' (no values)'}`, 4, C.flag);
+      add('Recent Blockhash', b58enc(b.slice(o, o + 32)), 32, C.lock);
+      if (o + 2 > b.length) throw new Error('The bytes end before the Solana v1 counts');
+      const vIx = b[o], vKeys = b[o + 1];
+      add('Instruction Count', String(vIx), 1, C.out);
+      add('Address Count', String(vKeys), 1, C.in);
+      if (vKeys > 64) throw new Error('A Solana v1 message cannot have more than 64 addresses');
+      if (vIx > 64) throw new Error('A Solana v1 message cannot have more than 64 instructions');
+      if (vReq < 1 || vReq > vKeys || vRoS >= vReq || vRoU > vKeys - vReq) throw new Error('Invalid Solana v1 message header');
+      for (let i = 0; i < vKeys; i++) {
+        const k = b58enc(b.slice(o, o + 32)); keys.push(k);
+        const signer = i < vReq, writable = signer ? i < vReq - vRoS : i < vKeys - vRoU;
+        add(`Account #${i}`, `${k} (${signer ? 'signer' : 'non-signer'}, ${writable ? 'writable' : 'read-only'}${i === 0 ? ', fee payer' : ''})`, 32, C.in);
+      }
+      if (mask & 3) {
+        let fee = 0n; for (let i = 7; i >= 0; i--) fee = (fee << 8n) | BigInt(b[o + i]);
+        add('Priority Fee (total)', `${fee} lamports`, 8, C.lock);
+      }
+      if (mask & 4) { const n = readUInt32LE(b, o); add('Compute Unit Limit', String(n), 4, C.wit); }
+      if (mask & 8) { const n = readUInt32LE(b, o); add('Loaded Accounts Data Size Limit', `${n} bytes`, 4, C.wit); }
+      if (mask & 16) { const n = readUInt32LE(b, o); add('Heap Size', `${n} bytes`, 4, C.wit); }
+      const hdrs = [];
+      for (let i = 0; i < vIx; i++) {
+        if (o + 4 > b.length) throw new Error('Instruction header #' + i + ' runs past the end of the bytes');
+        const progIdx = b[o], na = b[o + 1], dl = b[o + 2] | (b[o + 3] << 8);
+        add(`Instruction #${i} Program Index`, String(progIdx), 1, C.out);
+        add(`Instruction #${i} Account Count`, String(na), 1, C.out);
+        add(`Instruction #${i} Data Length`, String(dl), 2, C.out);
+        hdrs.push({ progIdx, na, dl });
+      }
+      for (let i = 0; i < vIx; i++) {
+        const h = hdrs[i], prog = keys[h.progIdx];
+        const accts = Array.from(b.slice(o, o + h.na));
+        add(`Instruction #${i} Account Indices`, accts.map(x => keys[x] ? keys[x].slice(0, 6) + '…' : 'unknown#' + x).join(', ') || '(none)', h.na, C.out);
+        const data = b.slice(o, o + h.dl);
+        add(`Instruction #${i} Data`, describeIx(prog, data), h.dl, C.out);
+        ixs.push({ prog, progIdx: h.progIdx, accts, data });
+      }
+      for (let i = 0; i < vReq; i++) add(`Signature #${i}`, b58enc(b.slice(o, o + 64)), 64, C.wit);
+      if (o < b.length) add('Trailing Bytes', b2h(b.slice(o)), b.length - o, C.mut);
+      return { segs: S, keys, ixs, version: 1 };
+    }
     const nSig = cu('Signature Count', C.ver);
     for (let i = 0; i < nSig; i++) add(`Signature #${i}`, b58enc(b.slice(o, o + 64)), 64, C.wit);
     let ver = 'legacy';
@@ -1204,26 +1531,33 @@
     return { segs: S, keys, ixs };
   }
   async function showSol(b, r) {
+    const gen = window.__decodeGen;
+    if (isStale(gen)) return;
+    const fee = r && r.meta && r.meta.fee != null ? r.meta.fee : null;
+    window.__live = fee != null ? { feeLamports: fee, status: r.meta && r.meta.err ? 'failed' : 'success' } : null;
     const d = solDecode(b);
-    renderResults(b, d.segs, { chain: 'sol' });
+    renderResults(b, d.segs, { chain: 'sol', gen });
     $('outputGrid').style.display = 'grid';
     try { await solDecorate(b, d); } catch (e) { /* amounts stay in raw units */ }
+    if (isStale(gen)) return;
     const rw = solRewriteUI(b, d);
     if (!r) {
       show('<h2>Solana transaction</h2>' + note('Decoded from raw bytes only. Paste the signature to also see fee, status and balance changes.') + rw);
       return;
     }
+    const hasMeta = !!(r && r.meta);
     const m = r.meta || {}, nm = i => d.keys[i] ? d.keys[i] : 'lookup-table account #' + (i - d.keys.length);
     const ch = [];
     (m.postBalances || []).forEach((p, i) => { const dl = p - (m.preBalances || [])[i]; if (dl) ch.push([nm(i), (dl > 0 ? '+' : '') + (dl / 1e9).toFixed(9) + ' SOL']); });
     const tk = [], pre = m.preTokenBalances || [];
     (m.postTokenBalances || []).forEach(p => { const q = pre.find(x => x.accountIndex === p.accountIndex && x.mint === p.mint), dl = Number(p.uiTokenAmount.uiAmountString) - Number(q ? q.uiTokenAmount.uiAmountString : 0); if (dl) tk.push([p.owner || nm(p.accountIndex), p.mint, (dl > 0 ? '+' : '') + dl]); });
     show('<h2>Solana transaction</h2>' + kv([
-      ['Status', m.err ? 'Failed: ' + JSON.stringify(m.err) : 'Success'], ['Slot', String(r.slot)], ['Block time', fmtTime(r.blockTime)],
-      ['Fee', ((m.fee || 0) / 1e9) + ' SOL'], ['Compute units used', m.computeUnitsConsumed != null ? String(m.computeUnitsConsumed) : '—'], ['Fee payer', d.keys[0]]
+      ['Status', hasMeta ? (m.err ? 'Failed: ' + JSON.stringify(m.err) : 'Success') : 'Not returned by the RPC'], ['Slot', String(r.slot)], ['Block time', fmtTime(r.blockTime)],
+      ['Fee', hasMeta && m.fee != null ? fmtUnits(String(m.fee), 9) + ' SOL' : 'Not returned by the RPC'], ['Compute units used', m.computeUnitsConsumed != null ? String(m.computeUnitsConsumed) : '—'], ['Fee payer', d.keys[0]]
     ]) + sub('SOL balance changes') + (ch.length ? tbl(['Account', 'Change'], ch) : note('none')) + (tk.length ? sub('Token balance changes') + tbl(['Owner', 'Mint', 'Change'], tk) : '') + rw);
   }
   async function solDecorate(b, d) {
+    const gen = window.__decodeGen;
     let tx;
     try { tx = solParse(b); } catch (e) { return; }
     const out = [];
@@ -1263,13 +1597,60 @@
       changed = true;
     });
     if (changed) {
+      if (isStale(gen)) return;
       d.segs.forEach((x, n) => x.id = n);
-      window.renderResults(b, d.segs, { chain: 'sol' });
+      window.renderResults(b, d.segs, { chain: 'sol', gen });
     }
   }
   function solParse(b) {
     let o = 0;
     const cu = () => { const r = leb(b, o); o += r.n; return Number(r.v); };
+    if (b[0] === 0x81) {
+      o = 1;
+      if (o + 3 > b.length) throw new Error('The bytes end before the Solana v1 header');
+      const header = { nReq: b[o], roS: b[o + 1], roU: b[o + 2] }; o += 3;
+      if (o + 4 > b.length) throw new Error('The bytes end before the Solana v1 config mask');
+      const mask = (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; o += 4;
+      if (mask & ~0x1f) throw new Error('Unsupported Solana v1 config mask 0x' + mask.toString(16));
+      if ((mask & 3) === 1 || (mask & 3) === 2) throw new Error('Invalid Solana v1 priority-fee mask');
+      if (o + 32 > b.length) throw new Error('The Solana v1 blockhash is missing');
+      const blockhash = b.slice(o, o + 32); o += 32;
+      if (o + 2 > b.length) throw new Error('The Solana v1 instruction/address counts are missing');
+      const nIx = b[o], nKeys = b[o + 1]; o += 2;
+      if (nKeys > 64) throw new Error('A Solana v1 message cannot have more than 64 addresses');
+      if (nIx > 64) throw new Error('A Solana v1 message cannot have more than 64 instructions');
+      if (header.nReq > 12) throw new Error('A Solana v1 transaction cannot have more than 12 signatures');
+      if (header.nReq < 1 || header.nReq > nKeys || header.roS >= header.nReq || header.roU > nKeys - header.nReq) throw new Error('Invalid Solana v1 message header');
+      if (o + nKeys * 32 > b.length) throw new Error('The Solana v1 address list runs past the end of the bytes');
+      const keys = [];
+      for (let i = 0; i < nKeys; i++) { keys.push(b.slice(o, o + 32)); o += 32; }
+      const cfgStart = o;
+      if ((mask & 3) === 3) o += 8;
+      if (mask & 4) o += 4;
+      if (mask & 8) o += 4;
+      if (mask & 16) o += 4;
+      if (o > b.length) throw new Error('The Solana v1 config values run past the end of the bytes');
+      const config = { mask, bytes: b.slice(cfgStart, o) };
+      if (o + nIx * 4 > b.length) throw new Error('The Solana v1 instruction headers run past the end of the bytes');
+      const hdrs = [];
+      for (let i = 0; i < nIx; i++) {
+        hdrs.push({ prog: b[o], na: b[o + 1], dl: b[o + 2] | (b[o + 3] << 8) });
+        o += 4;
+      }
+      const ixs = [];
+      for (let i = 0; i < nIx; i++) {
+        const h = hdrs[i];
+        if (o + h.na + h.dl > b.length) throw new Error('Instruction ' + i + ' runs past the end of the bytes');
+        const accts = Array.from(b.slice(o, o + h.na)); o += h.na;
+        const data = b.slice(o, o + h.dl); o += h.dl;
+        ixs.push({ prog: h.prog, progKey: keys[h.prog] ? b58enc(keys[h.prog]) : null, accts, data });
+      }
+      if (o + header.nReq * 64 > b.length) throw new Error('A Solana v1 signature runs past the end of the bytes');
+      const sigs = [];
+      for (let i = 0; i < header.nReq; i++) { sigs.push(b.slice(o, o + 64)); o += 64; }
+      if (o !== b.length) throw new Error('Extra bytes after the Solana v1 transaction');
+      return { sigs, version: 1, header, keys, blockhash, ixs, lookups: [], config, trailing: new Uint8Array(0) };
+    }
     const nSig = cu();
     const sigs = [];
     for (let i = 0; i < nSig; i++) { if (o + 64 > b.length) throw new Error('Signature ' + i + ' runs past the end of the bytes'); sigs.push(b.slice(o, o + 64)); o += 64; }
@@ -1278,6 +1659,7 @@
     if (b[o] & 0x80) { version = b[o] & 0x7f; o += 1; }
     const header = { nReq: b[o], roS: b[o + 1], roU: b[o + 2] }; o += 3;
     const nKeys = cu();
+    if (header.nReq < 1 || header.nReq > nKeys || header.nReq + header.roS + header.roU > nKeys) throw new Error('Invalid Solana message header');
     const keys = [];
     for (let i = 0; i < nKeys; i++) { if (o + 32 > b.length) throw new Error('Account key ' + i + ' runs past the end of the bytes'); keys.push(b.slice(o, o + 32)); o += 32; }
     if (o + 32 > b.length) throw new Error('The recent blockhash is missing');
@@ -1306,28 +1688,51 @@
   }
   const solCu16 = n => { const out = []; let v = n; do { let x = v & 0x7f; v >>= 7; if (v) x |= 0x80; out.push(x); } while (v); return Uint8Array.from(out); };
   function solSerialize(tx) {
-    const parts = [solCu16(tx.sigs.length)];
-    tx.sigs.forEach(x => parts.push(x.length === 64 ? x : new Uint8Array(64)));
-    if (tx.version !== 'legacy') parts.push(Uint8Array.from([0x80 | Number(tx.version)]));
-    parts.push(Uint8Array.from([tx.header.nReq, tx.header.roS, tx.header.roU]));
-    parts.push(solCu16(tx.keys.length));
-    tx.keys.forEach(x => parts.push(x));
-    parts.push(tx.blockhash);
-    parts.push(solCu16(tx.ixs.length));
-    tx.ixs.forEach(ix => {
-      parts.push(Uint8Array.from([ix.prog]));
-      parts.push(solCu16(ix.accts.length));
-      parts.push(Uint8Array.from(ix.accts));
-      parts.push(solCu16(ix.data.length));
-      parts.push(ix.data);
-    });
-    if (tx.version !== 'legacy') {
-      parts.push(solCu16(tx.lookups.length));
-      tx.lookups.forEach(l => {
-        parts.push(l.table);
-        parts.push(solCu16(l.w.length)); parts.push(Uint8Array.from(l.w));
-        parts.push(solCu16(l.r.length)); parts.push(Uint8Array.from(l.r));
+    const parts = [];
+    if (Number(tx.version) === 1) {
+      if (!tx.config || !tx.header) throw new Error('The Solana v1 transaction is missing its header or config');
+      if (tx.keys.length > 64 || tx.ixs.length > 64) throw new Error('A Solana v1 message allows at most 64 addresses and 64 instructions');
+      if (tx.header.nReq > 12) throw new Error('A Solana v1 transaction allows at most 12 signatures');
+      const mask = tx.config.mask >>> 0;
+      parts.push(Uint8Array.from([0x81, tx.header.nReq, tx.header.roS, tx.header.roU]));
+      parts.push(Uint8Array.from([mask & 255, (mask >>> 8) & 255, (mask >>> 16) & 255, (mask >>> 24) & 255]));
+      parts.push(tx.blockhash);
+      parts.push(Uint8Array.from([tx.ixs.length, tx.keys.length]));
+      tx.keys.forEach(k => parts.push(k));
+      parts.push(tx.config.bytes || new Uint8Array(0));
+      tx.ixs.forEach(ix => {
+        if (ix.prog > 255 || ix.accts.length > 255 || ix.data.length > 65535) throw new Error('The rewritten Solana v1 instruction does not fit its header');
+        parts.push(Uint8Array.from([ix.prog, ix.accts.length, ix.data.length & 255, (ix.data.length >>> 8) & 255]));
       });
+      tx.ixs.forEach(ix => { parts.push(Uint8Array.from(ix.accts)); parts.push(ix.data); });
+      for (let i = 0; i < tx.header.nReq; i++) {
+        const s = tx.sigs[i];
+        parts.push(s && s.length === 64 ? s : new Uint8Array(64));
+      }
+    } else {
+      parts.push(solCu16(tx.sigs.length));
+      tx.sigs.forEach(x => parts.push(x.length === 64 ? x : new Uint8Array(64)));
+      if (tx.version !== 'legacy') parts.push(Uint8Array.from([0x80 | Number(tx.version)]));
+      parts.push(Uint8Array.from([tx.header.nReq, tx.header.roS, tx.header.roU]));
+      parts.push(solCu16(tx.keys.length));
+      tx.keys.forEach(x => parts.push(x));
+      parts.push(tx.blockhash);
+      parts.push(solCu16(tx.ixs.length));
+      tx.ixs.forEach(ix => {
+        parts.push(Uint8Array.from([ix.prog]));
+        parts.push(solCu16(ix.accts.length));
+        parts.push(Uint8Array.from(ix.accts));
+        parts.push(solCu16(ix.data.length));
+        parts.push(ix.data);
+      });
+      if (tx.version !== 'legacy') {
+        parts.push(solCu16(tx.lookups.length));
+        tx.lookups.forEach(l => {
+          parts.push(l.table);
+          parts.push(solCu16(l.w.length)); parts.push(Uint8Array.from(l.w));
+          parts.push(solCu16(l.r.length)); parts.push(Uint8Array.from(l.r));
+        });
+      }
     }
     const total = parts.reduce((n, x) => n + x.length, 0);
     const out = new Uint8Array(total);
@@ -1359,11 +1764,13 @@
       const oldLen = tx.keys.length;
       let idx = tx.keys.findIndex(x => b2h(x) === b2h(nb));
       if (idx < 0) {
-        idx = oldLen - tx.header.roU;
+        if (Number(tx.version) === 1 && oldLen >= 64) throw new Error('This Solana v1 transaction already has 64 addresses, the maximum, so a new recipient cannot be added');
+        // Insert after the writable unsigned keys: a new recipient must be writable.
+        idx = oldLen - tx.header.roS - tx.header.roU;
         tx.keys.splice(idx, 0, nb);
         tx.ixs.forEach(x => {
-          if (x.prog < oldLen && x.prog >= idx) x.prog += 1;
-          x.accts = x.accts.map(a => (a < oldLen && a >= idx) ? a + 1 : a);
+          if (x.prog >= idx) x.prog += 1;
+          x.accts = x.accts.map(a => a >= idx ? a + 1 : a);
         });
       }
       const destPos = ix.data[0] === 12 ? 2 : 1;
@@ -1431,19 +1838,32 @@
     } catch (e) { out.innerHTML = '<div class="field-val" style="color:#fda4af">' + esc(e.message) + '</div>'; }
   };
   async function solHash(sig) {
-    const r = await sc('getTransaction', [sig, { encoding: 'base64', maxSupportedTransactionVersion: 0 }]);
+    const gen = window.__decodeGen;
+    let r;
+    try {
+      r = await sc('getTransaction', [sig, { encoding: 'base64', maxSupportedTransactionVersion: 1 }]);
+    } catch (e) {
+      // An older RPC node can reject the v1 opt-in; retry with its default so
+      // legacy and v0 transactions still work there.
+      if (/maxSupportedTransactionVersion|version \(1\)/i.test(e.message)) r = await sc('getTransaction', [sig, { encoding: 'base64' }]);
+      else throw e;
+    }
+    if (isStale(gen)) return;
     if (!r) throw new Error('Solana transaction not found (wrong signature, or the public RPC no longer keeps that old history)');
     const b = Uint8Array.from(atob(r.transaction[0]), c => c.charCodeAt(0)); window.fetchedRawHex = b2h(b); await showSol(b, r);
   }
   async function solWallet(a) {
+    const gen = window.__decodeGen;
     const [bal, acc, sigs, toks] = await Promise.all([sc('getBalance', [a]), sc('getAccountInfo', [a, { encoding: 'base64', dataSlice: { offset: 0, length: 0 } }]), sc('getSignaturesForAddress', [a, { limit: 25 }]), sc('getTokenAccountsByOwner', [a, { programId: TOKEN }, { encoding: 'jsonParsed' }]).catch(() => null)]);
     const v = acc && acc.value, tv = toks && toks.value;
     const kind = !v ? 'No account on-chain (never funded, or closed)' : v.executable ? 'Executable program' : v.owner === SYS ? 'Normal wallet (System-owned)' : 'Data account owned by program ' + v.owner;
+    if (isStale(gen)) return;
     const failed = sigs.filter(s => s.err).length, n = sigs.length, span = n > 1 && sigs[0].blockTime && sigs[n - 1].blockTime ? sigs[0].blockTime - sigs[n - 1].blockTime : 0;
+    const rate = span >= 3600 ? `, about ${((n - 1) / span * 86400).toFixed(1)} tx/day recently` : (span > 0 ? ', all within one minute' : '');
     show('<h2>Solana wallet</h2>' + kv([
       ['Address', a], ['SOL balance', (bal.value / 1e9).toLocaleString(undefined, { maximumFractionDigits: 9 }) + ' SOL'], ['Account type', kind],
       ['SPL token accounts', tv ? `${tv.length} (${tv.filter(t => t.account.data.parsed.info.tokenAmount.amount !== '0').length} with a balance)` : 'unavailable'],
-      ['Recent activity', n ? `${n} latest signatures${n === 25 ? ' (more history exists)' : ''}, ${failed} failed${span > 0 ? `, about ${((n - 1) / span * 86400).toFixed(1)} tx/day recently` : ''}` : 'no transactions'],
+      ['Recent activity', n ? `${n} latest signatures${n === 25 ? ' (more history exists)' : ''}, ${failed} failed${rate}` : 'no transactions'],
       n ? ['Latest / oldest shown', `${fmtTime(sigs[0].blockTime)}  /  ${fmtTime(sigs[n - 1].blockTime)}`] : null
     ]) + sub('Recent transactions') + (n ? tbl(['Signature', 'Time', 'Status', 'Slot'], sigs.map(s => [txLink(s.signature, 'sol'), fmtTime(s.blockTime), s.err ? 'failed' : (s.confirmationStatus || 'ok'), String(s.slot)])) : note('none')) + note('Click a signature to decode it. Public RPCs are rate-limited and only keep recent history.'));
   }
@@ -1508,6 +1928,9 @@
       }
     }
     if (o < b.length) { F.prunable = b.length - o; add(F.version >= 2 ? 'Prunable: range proofs, ring signatures, pseudo-outs' : 'Ring signatures (v1)', `${F.prunable} bytes`, F.prunable, C.flag); }
+    else if (F.version >= 2 && F.rct != null && F.rct !== 0) {
+      S.push({ id: S.length, label: 'Prunable data (missing)', value: 'This hex ends before the range proofs and ring signatures. The explorer returned only the prunable prefix, so this is not the full raw transaction and the TxID will not match the hash.', start: o, end: o, color: C.flag });
+    }
     return { segs: S, F };
   }
   function xmrPanel(F, size) {
@@ -1538,20 +1961,22 @@
   }
   function showXmr(b) { const { segs, F } = xmrDecode(b); renderResults(b, segs, { chain: 'xmr' }); $('outputGrid').style.display = 'grid'; show(xmrPanel(F, b.length)); }
   async function xmrHash(s) {
+    const gen = window.__decodeGen;
     const h = s.replace(/^0x/i, '').toLowerCase(), errs = []; let hex = null;
     try {
-      const r = await fetch('https://xmr.nodely.dev:18089/get_transactions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ txs_hashes: [h], decode_as_json: false }) });
-      if (r.ok) { const j = await r.json(); const t = j.txs && j.txs[0]; hex = (t && (t.as_hex || t.txs_as_hex)) || null; }
-      if (!hex) errs.push('xmr.nodely.dev: not found');
-    } catch (e) { errs.push('xmr.nodely.dev: ' + e.message); }
+      const r = await fetchT(`https://monerospace.org/api/tx/${h}/hex`, {}, 15000);
+      if (r.ok) { const t = (await r.text()).trim(); if (/^[0-9a-f]+$/i.test(t) && t.length > 200) hex = t; }
+      if (!hex) errs.push('monerospace.org: not found');
+    } catch (e) { errs.push('monerospace.org: ' + e.message); }
     if (!hex) {
       try {
-        const r = await fetch(`https://monerospace.org/api/tx/${h}/hex`);
-        if (r.ok) { const t = (await r.text()).trim(); if (/^[0-9a-f]+$/i.test(t) && t.length > 200) hex = t; }
-        if (!hex) errs.push('monerospace.org: not found');
-      } catch (e) { errs.push('monerospace.org: ' + e.message); }
+        const r = await fetchT('https://xmr.nodely.dev:18089/get_transactions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ txs_hashes: [h], decode_as_json: false }) }, 15000);
+        if (r.ok) { const j = await r.json(); const t = j.txs && j.txs[0]; hex = (t && (t.as_hex || t.txs_as_hex)) || null; }
+        if (!hex) errs.push('xmr.nodely.dev: not found');
+      } catch (e) { errs.push('xmr.nodely.dev: ' + e.message); }
     }
     if (!hex) throw new Error('lookup failed (' + errs.join(' · ') + '). The public Monero node and explorer can rate-limit, or miss very new or old txs. Paste the raw tx hex instead');
+    if (isStale(gen)) return;
     window.fetchedRawHex = hex; showXmr(h2b(hex));
   }
   const xmrB58 = s => {
@@ -1579,6 +2004,7 @@
 
   // ---------- Bitcoin + EVM wallet ----------
   async function btcWallet(a) {
+    const gen = window.__decodeGen;
     let info, txs, last;
     for (const u of ['https://mempool.space/api', 'https://blockstream.info/api']) { try { [info, txs] = await Promise.all([jget(`${u}/address/${a}`), jget(`${u}/address/${a}/txs`)]); break; } catch (e) { last = e; } }
     if (!info) throw new Error('Bitcoin address lookup failed: ' + (last && last.message));
@@ -1594,6 +2020,7 @@
       rows.push([txLink(t.txid, 'btc'), inn ? (out ? 'sent (change back to self)' : 'sent') : 'received', (net >= 0 ? '+' : '') + (net / 1e8).toFixed(8), t.status.confirmed ? fmtTime(t.status.block_time) : 'unconfirmed', `${t.vin.length} in / ${t.vout.length} out`]);
     }
     const top = Object.entries(cp).sort((x, y) => y[1] - x[1]).slice(0, 5);
+    if (isStale(gen)) return;
     show('<h2>Bitcoin wallet</h2>' + kv([
       ['Address type', typ], ['Balance', f(recv - sent)], ['Total received', f(recv)], ['Total sent', f(sent)], ['Transactions', String(nTx)], ['Unspent outputs (UTXOs)', String(utxos)],
       ['Address reuse', funded > 1 ? `Yes: funded ${funded} separate times. Reuse lets anyone link all of those payments to one owner.` : 'No (funded once)'],
@@ -1603,6 +2030,7 @@
     ]) + sub('Recent transactions') + (rows.length ? tbl(['TxID', 'Direction', 'Net effect', 'Time', 'Shape'], rows) : note('none')) + note('Click a TxID to decode it. Net effect includes the miner fee when this address paid it.'));
   }
   async function evmWallet(a) {
+    const gen = window.__decodeGen;
     const res = await Promise.all([1, 56].map(async id => {
       const c = EVM[id];
       try {
@@ -1613,6 +2041,7 @@
     let bs = null;
     try { const [ctr, tx] = await Promise.all([jget(`https://eth.blockscout.com/api/v2/addresses/${a}/counters`), jget(`https://eth.blockscout.com/api/v2/addresses/${a}/transactions`)]); bs = { ctr, items: (tx.items || []).slice(0, 15) }; } catch (e) { /* optional */ }
     const both = res.every(r => r.nonce > 0), low = a.toLowerCase();
+    if (isStale(gen)) return;
     show('<h2>EVM wallet (Ethereum + BNB Smart Chain)</h2>' + tbl(['Chain', 'Balance', 'Txs sent (nonce)', 'Type'], res.map(r => r.row)) + kv([
       ['Cross-chain footprint', both ? 'Has sent transactions on BOTH chains. The same key controls the same address everywhere, so that activity is publicly linkable.' : 'Sent transactions on at most one of the two chains checked.'],
       bs ? ['Ethereum totals (Blockscout)', `${bs.ctr.transactions_count} transactions, ${bs.ctr.token_transfers_count} token transfers`] : null
@@ -1621,22 +2050,46 @@
 
   // ---------- routing ----------
   const looksXmr = b => b.length > 60 && (b[0] === 1 || b[0] === 2) && b[1] < 0x80 && b[2] > 0 && b[2] < 0x80 && (b[3] === 2 || b[3] === 0xff);
+  const isEvmRawBytes = b => b.length > 1 && ((b[0] <= 0x04 && b[1] >= 0xc0) || b[0] >= 0xf7);
+  function solLooksLikeTx(b) {
+    if (b.length < 80) return false;
+    try {
+      const tx = solParse(b);
+      if (!tx.sigs.length || tx.sigs.length > 16) return false;
+      if (!tx.keys.length || tx.keys.length > 64) return false;
+      if (!tx.ixs.length || tx.ixs.length > 64) return false;
+      if (tx.version !== 'legacy' && Number(tx.version) > 1) return false;
+      if (tx.header.nReq < 1 || tx.header.nReq > tx.sigs.length || tx.header.nReq > tx.keys.length) return false;
+      if (tx.header.roS >= tx.header.nReq || tx.header.roU > tx.keys.length - tx.header.nReq) return false;
+      if (tx.trailing && tx.trailing.length) return false;
+      const maxKey = tx.keys.length + 256;
+      return tx.ixs.every(ix => ix.prog < maxKey && ix.accts.every(a => a < maxKey) && ix.data.length <= 65535);
+    } catch (e) { return false; }
+  }
   async function classify(s, sel) {
     if (!s) return { t: 'base' };
     if (/^0x[0-9a-f]{40}$/i.test(s)) return { t: 'w-evm' };
     if (/^(0x)?[0-9a-f]{64}$/i.test(s)) {
-      if (/^0x/i.test(s) || sel === 'eth' || sel === 'bsc') return { t: 'evm-hash' };
-      if (sel === 'tron') return { t: 'tron-hash' };
-      if (sel === 'xmr') return { t: 'xmr-hash' };
-      return { t: 'base', fallback: sel === 'auto' };
+      if (/^0x/i.test(s)) return { t: 'evm-hash' };
+      return { t: 'hash', pref: ['btc', 'eth', 'bsc', 'tron', 'xmr'].includes(sel) ? sel : 'auto' };
     }
     if (s.length >= 80 && /^(0x)?([0-9a-f]{2})+$/i.test(s)) {
       const b = h2b(s.replace(/^0x/i, ''));
-      if (sel === 'xmr' || (sel === 'auto' && looksXmr(b))) return { t: 'xmr-raw' };
-      if (sel === 'tron' || (sel === 'auto' && b[0] === 0x0a && b[1] === 0x02)) return { t: 'tron-raw' };
-      if (sel === 'sol') return { t: 'sol-raw-hex' };
-      return { t: 'base' };
+      if (isEvmRawBytes(b)) {
+        // A Solana signature byte can also look like an RLP list marker.
+        // Prefer a clean EVM decode, then a clean Solana decode. If neither
+        // works, keep the EVM diagnosis: the bytes started like one.
+        try { decodeEth(b); return { t: 'evm-raw', bytes: b }; } catch (e) { /* try Solana */ }
+        if (solLooksLikeTx(b)) return { t: 'sol-raw-hex', bytes: b };
+        return { t: 'evm-raw', bytes: b };
+      }
+      if (b[0] === 0x0a && b[1] === 0x02) return { t: 'tron-raw', bytes: b };
+      if (solLooksLikeTx(b)) return { t: 'sol-raw-hex', bytes: b };
+      if (looksXmr(b)) return { t: 'xmr-raw', bytes: b };
+      return { t: 'base', bytes: b };
     }
+    if (/^0x[0-9a-f]{38,40}$/i.test(s) && s.length !== 42) return { t: 'bad-address' };
+    if (/^(0x)?[0-9a-f]+$/i.test(s)) return { t: 'base' };
     if (/^[48][1-9A-HJ-NP-Za-km-z]{94}$/.test(s) || /^4[1-9A-HJ-NP-Za-km-z]{105}$/.test(s)) return { t: 'w-xmr' };
     if (/^bc1[a-z0-9]{20,70}$/i.test(s)) return { t: 'w-btc' };
     if (/^[1-9A-HJ-NP-Za-km-z]{25,90}$/.test(s)) {
@@ -1644,59 +2097,231 @@
       if (d.length === 64) return { t: 'sol-sig' };
       if (d.length === 32) return { t: 'w-sol' };
       if (d.length === 25 && await b58chk(d)) { if (d[0] === 0x41 && s[0] === 'T') return { t: 'w-tron' }; if (d[0] === 0 || d[0] === 5) return { t: 'w-btc' }; }
+      return { t: 'bad-key' };
     }
-    if (/^[A-Za-z0-9+/]{100,}={0,2}$/.test(s)) return { t: 'sol-raw-b64' };
+    if (/^[A-Za-z0-9+/]{100,}={0,2}$/.test(s)) {
+      try {
+        const b = Uint8Array.from(atob(s), c => c.charCodeAt(0));
+        if (solLooksLikeTx(b) || sel === 'sol') return { t: 'sol-raw-b64', bytes: b };
+      } catch (e) { /* not valid base64 after all */ }
+      return { t: 'base' };
+    }
     return { t: 'base' };
   }
 
   const base = window.decodeTx;
+  const CHAIN_LABEL = { auto: 'Auto-detect chain', btc: 'Bitcoin', eth: 'Ethereum', bsc: 'BNB Smart Chain', tron: 'Tron', sol: 'Solana', xmr: 'Monero' };
+  function setChain(value, message) {
+    const cur = ($('chainSel') || {}).value || 'auto';
+    if (!value || value === cur) return false;
+    $('chainSel').value = value;
+    toast(message || `Chain switched from ${CHAIN_LABEL[cur] || cur} to ${CHAIN_LABEL[value] || value}.`);
+    return true;
+  }
+  function tabFor(kind) {
+    const want = kind.startsWith('w-') ? 'wallets' : 'tx';
+    if (window.__activeTab !== want) {
+      setTab(want);
+      toast(want === 'wallets' ? 'This looks like a wallet address, so the Wallets tab is open.' : 'This is a transaction, so the Transactions tab is open.');
+    }
+  }
+  async function btcHashLookup(s) {
+    const gen = window.__decodeGen;
+    window.__live = null;
+    $('hexInput').value = s;
+    await base();
+    if (isStale(gen)) return;
+    if ($('outputGrid').style.display !== 'grid') throw new Error($('errorBox').textContent || 'not found on Bitcoin');
+    $('errorBox').style.display = 'none';
+    hide();
+    try {
+      let j = null;
+      try {
+        const r = await fetchT('https://mempool.space/api/tx/' + s, {}, 15000);
+        if (r.ok) j = await r.json();
+      } catch (e) { /* try the next explorer */ }
+      if (!j) {
+        try {
+          const r = await fetchT('https://blockstream.info/api/tx/' + s, {}, 15000);
+          if (r.ok) j = await r.json();
+        } catch (e) { /* the fee stays unavailable */ }
+      }
+      if (isStale(gen)) return;
+      if (j && j.fee != null) { window.__live = { feeSats: j.fee }; window.refreshSummary(gen); }
+    } catch (e) { /* the fee stays unavailable */ }
+  }
+  function hashOrder(pref) {
+    if (pref === 'btc') return ['btc', 'evm', 'tron', 'xmr'];
+    if (pref === 'tron') return ['tron', 'evm', 'btc', 'xmr'];
+    if (pref === 'xmr') return ['xmr', 'evm', 'btc', 'tron'];
+    return ['evm', 'btc', 'tron', 'xmr'];
+  }
   window.decodeTx = async function () {
+    const gen = window.__decodeGen = (window.__decodeGen || 0) + 1;
     const errBox = $('errorBox'), grid = $('outputGrid');
     let raw = $('hexInput').value.trim();
     const cleaned = extractTarget(raw);
     if (cleaned && cleaned !== raw) { $('hexInput').value = cleaned; raw = cleaned; }
     const s = raw.replace(/\s+/g, ''), sel = ($('chainSel') || {}).value || 'auto';
-    hide(); window.fetchedRawHex = null;
-    if (!s) { errBox.textContent = 'Paste a tx hash, an explorer URL, or raw hex first.'; errBox.style.display = 'block'; grid.style.display = 'none'; hideSummary(); return; }
+    resetToast();
+    hide(); window.fetchedRawHex = null; window.__live = null;
+    if ($('fetchedBox')) $('fetchedBox').style.display = 'none';
+    if (!s) { errBox.textContent = 'Paste a transaction hash, an explorer URL, raw hex, or a wallet address first.'; errBox.style.display = 'block'; grid.style.display = 'none'; hideSummary(); return; }
     let k; try { k = await classify(s, sel); } catch (e) { k = { t: 'base' }; }
-    if (k.t === 'base') {
-      await base();
-      if (grid.style.display === 'grid') { evmInfo(s); syncUrl(s); }
-      else if (k.fallback && errBox.style.display === 'block') {
-        const prev = errBox.textContent, tried = [];
-        for (const [n, fn] of [['Tron', tronHash], ['Monero', xmrHash]]) {
-          try { errBox.style.display = 'none'; await fn(s); syncUrl(s); return; } catch (e) { tried.push(`${n}: ${e.message}`); }
+    if (isStale(gen)) return;
+
+    if (k.t === 'hash') {
+      tabFor('tx');
+      const errs = [];
+      for (const chain of hashOrder(k.pref)) {
+        errBox.style.display = 'none'; grid.style.display = 'none'; hideSummary(); hide();
+        window.fetchedRawHex = null; window.__live = null;
+        if ($('fetchedBox')) $('fetchedBox').style.display = 'none';
+        show(`<h2>Looking for this hash…</h2><div class="field-val">Trying ${esc(CHAIN_LABEL[chain] || chain)}. A 64-character hash looks identical on several chains.</div>`);
+        try {
+          if (chain === 'evm') await evmHash(s, sel);
+          else if (chain === 'btc') await btcHashLookup(s);
+          else if (chain === 'tron') await tronHash(s);
+          else await xmrHash(s);
+          if (isStale(gen)) return;
+          if (chain === 'btc') setChain('btc', 'Found this transaction on Bitcoin. Chain switched to Bitcoin.');
+          else if (chain === 'tron') setChain('tron', 'Found this transaction on Tron. Chain switched to Tron.');
+          else if (chain === 'xmr') setChain('xmr', 'Found this transaction on Monero. Chain switched to Monero.');
+          tabFor('tx');
+          syncUrl(s);
+          return;
+        } catch (e) {
+          if (isStale(gen)) return;
+          errs.push(`${CHAIN_LABEL[chain] || chain}: ${e.message}`);
         }
-        hide(); grid.style.display = 'none'; hideSummary(); errBox.textContent = prev + '  ⟶ Also tried as a hash on other chains. ' + tried.join(' · '); errBox.style.display = 'block';
+      }
+      if (isStale(gen)) return;
+      hide(); grid.style.display = 'none'; hideSummary();
+      errBox.textContent = 'This hash could not be decoded on any chain. Tried: ' + errs.join(' · ') + '. Check the hash, or paste the raw transaction hex.';
+      errBox.style.display = 'block';
+      return;
+    }
+
+    if (k.t === 'evm-hash') {
+      tabFor('tx');
+      errBox.style.display = 'none'; grid.style.display = 'none'; hideSummary(); hide();
+      if ($('fetchedBox')) $('fetchedBox').style.display = 'none';
+      show('<h2>Looking for this transaction…</h2><div class="field-val">Querying Ethereum and BNB Smart Chain. The lookup ignores the chain selector for this 0x hash.</div>');
+      try {
+        await evmHash(s, sel === 'bsc' ? 'bsc' : sel === 'eth' ? 'eth' : 'auto');
+        if (isStale(gen)) return;
+        syncUrl(s);
+      } catch (e) {
+        if (isStale(gen)) return;
+        hide(); grid.style.display = 'none'; hideSummary(); errBox.textContent = e.message; errBox.style.display = 'block';
       }
       return;
+    }
+
+    if (k.t === 'evm-raw' || k.t === 'tron-raw' || k.t === 'sol-raw-hex' || k.t === 'xmr-raw') {
+      tabFor('tx');
+      const b = k.bytes || h2b(s.replace(/^0x/i, ''));
+      errBox.style.display = 'none'; grid.style.display = 'none'; hideSummary(); hide();
+      window.__live = null;
+      try {
+        if (k.t === 'evm-raw') {
+          let id = null; try { id = evmChainId(b); } catch (e) { id = null; }
+          const chain = id === 56 || id === 97 ? 'bsc' : 'eth';
+          if (id == null || id === 1 || id === 56 || id === 97) {
+            setChain(chain, `Detected an EVM transaction${id != null ? ' (chain ID ' + id + ')' : ''}. Chain switched to ${CHAIN_LABEL[chain]}.`);
+          } else {
+            if (($('chainSel') || {}).value !== 'auto') $('chainSel').value = 'auto';
+            toast(`Detected an EVM transaction on ${CHAINS[id] || 'chain ID ' + id}. The chain selector has no option for that chain, so it is on Auto-detect. The byte layout is the same.`);
+          }
+          window.fetchedRawHex = null;
+          renderResults(b, decodeEth(b), { chain: 'evm', gen });
+          grid.style.display = 'grid';
+          evmInfo(s);
+        } else if (k.t === 'tron-raw') {
+          setChain('tron', 'Detected a raw Tron transaction. Chain switched to Tron.');
+          await showTron(b, null);
+        } else if (k.t === 'sol-raw-hex') {
+          setChain('sol', 'Detected a raw Solana transaction. Chain switched to Solana.');
+          await showSol(b, null);
+        } else {
+          setChain('xmr', 'Detected a raw Monero transaction. Chain switched to Monero.');
+          showXmr(b);
+        }
+      } catch (e) { hide(); grid.style.display = 'none'; hideSummary(); errBox.textContent = e.message; errBox.style.display = 'block'; }
+      return;
+    }
+
+    if (k.t === 'bad-key') {
+      hide(); grid.style.display = 'none'; hideSummary();
+      errBox.textContent = 'That looks like a base58 address or signature, but its length or checksum is not valid for Bitcoin, Tron, Solana or Monero. Copy it again and check for a missing or extra character.';
+      errBox.style.display = 'block';
+      return;
+    }
+
+    if (k.t === 'bad-address') {
+      hide(); grid.style.display = 'none'; hideSummary();
+      errBox.textContent = `An EVM address must be 0x followed by 40 hex characters (42 characters total). This one has ${s.length} characters.`;
+      errBox.style.display = 'block';
+      return;
+    }
+
+    if (k.t === 'base') {
+      await base();
+      if (isStale(gen)) return;
+      if (grid.style.display === 'grid') {
+        tabFor('tx');
+        setChain('btc', sel === 'auto' ? 'Detected a Bitcoin transaction. Chain set to Bitcoin.' : `Detected Bitcoin data. Chain switched from ${CHAIN_LABEL[sel] || sel} to Bitcoin.`);
+        syncUrl(s);
+      }
+      return;
+    }
+
+    // Wallets and Solana signatures have an unambiguous format, so they can
+    // switch both the chain selector and the tab before the lookup starts.
+    const target = k.t === 'w-btc' ? 'btc'
+      : k.t === 'w-evm' ? (sel === 'bsc' ? 'bsc' : 'eth')
+      : k.t === 'w-tron' ? 'tron'
+      : k.t === 'w-sol' ? 'sol'
+      : k.t === 'w-xmr' ? 'xmr'
+      : k.t === 'sol-sig' ? 'sol'
+      : k.t === 'sol-raw-b64' ? 'sol'
+      : null;
+    tabFor(k.t);
+    if (target && target !== sel) {
+      const what = k.t === 'w-btc' ? 'a Bitcoin address'
+        : k.t === 'w-evm' ? 'an EVM address'
+        : k.t === 'w-tron' ? 'a Tron address'
+        : k.t === 'w-sol' ? 'a Solana address'
+        : k.t === 'w-xmr' ? 'a Monero address'
+        : k.t === 'sol-sig' ? 'a Solana transaction signature'
+        : 'a Solana transaction';
+      setChain(target, `Detected ${what}. Chain switched from ${CHAIN_LABEL[sel] || sel} to ${CHAIN_LABEL[target]}.`);
     }
     errBox.style.display = 'none'; grid.style.display = 'none'; hideSummary(); if ($('fetchedBox')) $('fetchedBox').style.display = 'none';
     show('<h2>Working…</h2><div class="field-val">Querying public endpoints…</div>');
     try {
-      const rawBytes = () => h2b(s.replace(/^0x/i, ''));
       switch (k.t) {
-        case 'w-btc': await btcWallet(s); syncUrl(s); break;
-        case 'w-evm': await evmWallet(s); syncUrl(s); break;
-        case 'w-tron': await tronWallet(s); syncUrl(s); break;
-        case 'w-sol': await solWallet(s); syncUrl(s); break;
+        case 'w-btc': await btcWallet(s); if (isStale(gen)) return; syncUrl(s); break;
+        case 'w-evm': await evmWallet(s); if (isStale(gen)) return; syncUrl(s); break;
+        case 'w-tron': await tronWallet(s); if (isStale(gen)) return; syncUrl(s); break;
+        case 'w-sol': await solWallet(s); if (isStale(gen)) return; syncUrl(s); break;
         case 'w-xmr': xmrAddress(s); syncUrl(s); break;
-        case 'evm-hash': await evmHash(s, sel); syncUrl(s); break;
-        case 'tron-hash': await tronHash(s); syncUrl(s); break;
-        case 'xmr-hash': await xmrHash(s); syncUrl(s); break;
-        case 'tron-raw': window.fetchedRawHex = null; await showTron(rawBytes(), null); break;
-        case 'xmr-raw': showXmr(rawBytes()); break;
-        case 'sol-raw-hex': await showSol(rawBytes(), null); break;
-        case 'sol-sig': await solHash(s); syncUrl(s); break;
+        case 'sol-sig': await solHash(s); if (isStale(gen)) return; syncUrl(s); break;
         case 'sol-raw-b64': await showSol(Uint8Array.from(atob(s), c => c.charCodeAt(0)), null); break;
       }
-    } catch (e) { hide(); grid.style.display = 'none'; hideSummary(); errBox.textContent = e.message; errBox.style.display = 'block'; }
+    } catch (e) {
+      if (isStale(gen)) return;
+      hide(); grid.style.display = 'none'; hideSummary(); errBox.textContent = e.message; errBox.style.display = 'block';
+    }
   };
 
   // ---------- input cleaning, URL params, paste, boot ----------
   function extractTarget(input) {
     const t = String(input || '').trim();
     if (!t) return t;
+    const noWs = t.replace(/\s+/g, '');
+    if (/^(0x)?[0-9a-f]{80,}$/i.test(noWs)) return noWs;
+    if (/^[A-Za-z0-9+/]{100,}={0,2}$/.test(noWs) && (noWs.length > 110 || /[+/=]/.test(noWs))) return noWs;
     const evm = t.match(/0x[0-9a-fA-F]{64}(?![0-9a-fA-F])/);
     if (evm) return evm[0];
     const hex = t.match(/(?:^|[^0-9a-fA-F])([0-9a-fA-F]{64})(?![0-9a-fA-F])/);
@@ -1705,6 +2330,12 @@
     if (b58) return b58[1];
     const addr = t.match(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/);
     if (addr) return addr[0];
+    const xmr = t.match(/(?:^|[^1-9A-HJ-NP-Za-km-z])(4[1-9A-HJ-NP-Za-km-z]{105}|[48][1-9A-HJ-NP-Za-km-z]{94})(?![1-9A-HJ-NP-Za-km-z])/);
+    if (xmr) return xmr[1];
+    const bech = t.match(/(?:^|[^a-z0-9])(bc1[a-z0-9]{20,70})(?![a-z0-9])/i);
+    if (bech) return bech[1];
+    const b58addr = t.match(/(?:^|[^1-9A-HJ-NP-Za-km-z])([1-9A-HJ-NP-Za-km-z]{26,44})(?![1-9A-HJ-NP-Za-km-z])/);
+    if (b58addr) return b58addr[1];
     return t;
   }
 
@@ -1726,17 +2357,18 @@
   }
 
   // ---------- UI additions ----------
-  if (!$('chainSel')) {
-    const sl = document.createElement('select'); sl.id = 'chainSel';
-    sl.title = 'Chain hint. Only needed for 64-hex hashes, which look identical on Bitcoin, Tron and Monero.';
-    sl.style.cssText = 'background:var(--panel);color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:6px;font-size:.875rem';
-    sl.innerHTML = [['auto', 'Auto-detect chain'], ['btc', 'Bitcoin'], ['eth', 'Ethereum'], ['bsc', 'BNB Smart Chain'], ['tron', 'Tron'], ['sol', 'Solana'], ['xmr', 'Monero']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-    document.querySelector('.controls').appendChild(sl);
-    [['BTC wallet', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'], ['ETH/BSC wallet', '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'], ['Tron wallet', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t']].forEach(([l, v]) => {
-      const bt = document.createElement('button'); bt.textContent = 'Sample: ' + l; bt.onclick = () => { $('hexInput').value = v; window.decodeTx(); }; document.querySelector('.controls').appendChild(bt);
-    });
-  }
-  $('hexInput').placeholder = 'Paste a tx hash, an explorer URL, or raw hex. Bitcoin, Ethereum, BNB Smart Chain, Base, Tron, Solana and Monero work too.';
+  setTab('tx');
+  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
+    const want = b.dataset.tab;
+    if (want === window.__activeTab) return;
+    window.__tabValues = window.__tabValues || {};
+    window.__tabValues[window.__activeTab || 'tx'] = $('hexInput').value;
+    clearOutputForTab();
+    setTab(want);
+    if (want === 'wallets') { const cs = $('chainSel'); if (cs) cs.value = 'auto'; }
+    $('hexInput').value = window.__tabValues[want] || '';
+  }));
+  $('hexInput').placeholder = 'Paste a transaction hash, explorer URL, raw hex, or wallet address. Bitcoin, EVM chains, Tron, Solana and Monero are supported.';
   box().addEventListener('click', e => { const t = e.target.closest('[data-tx]'); if (!t) return; e.preventDefault(); $('chainSel').value = t.dataset.chain || 'auto'; $('hexInput').value = t.dataset.tx; window.decodeTx(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
   const input = $('hexInput');
@@ -1753,6 +2385,8 @@
       input.value = extractTarget(t) || t;
     } else {
       input.value = SAMPLES.segwit;
+      const firstChain = $('chainSel');
+      if (firstChain) firstChain.value = 'btc';
     }
     try { await window.decodeTx(); } catch (e) { /* the decoder shows its own error */ }
   }
