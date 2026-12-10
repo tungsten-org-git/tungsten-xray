@@ -250,16 +250,22 @@
     }
 
     function decodeEth(bytes) {
-      const segments = [], isTyped = bytes[0] <= 0x03;
-      if (isTyped) segments.push({ id: 0, label: "ETH Tx Type", value: `0x0${bytes[0]} (EIP-1559)`, start: 0, end: 1, color: "var(--c-flag)" });
+      const type = bytes[0], isTyped = type <= 0x04, is7702 = type === 0x04;
+      const typeName = { 0: "Legacy", 1: "EIP-2930 (access list)", 2: "EIP-1559", 3: "EIP-4844 (blob)", 4: "EIP-7702 (delegation)" }[type] || `type 0x0${type}`;
+      const segments = [];
+      if (isTyped) segments.push({ id: 0, label: "ETH Tx Type", value: `0x0${type} (${typeName})`, start: 0, end: 1, color: "var(--c-flag)" });
       const root = decodeRLP(bytes, isTyped ? 1 : 0);
-      const labels = isTyped
+      const labels = is7702
+        ? ["Chain ID", "Nonce", "Max Priority Fee (wei)", "Max Fee (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "Access List", "Authorization List", "v", "r", "s"]
+        : isTyped
         ? ["Chain ID", "Nonce", "Max Priority Fee (wei)", "Max Fee (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "Access List", "v", "r", "s"]
         : ["Nonce", "Gas Price (wei)", "Gas Limit", "To Address", "Value (wei)", "Calldata", "v", "r", "s"];
-      const colors = ["var(--c-ver)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-out)", "var(--c-out)", "var(--c-out)", "var(--c-wit)", "var(--c-lock)", "var(--c-lock)", "var(--c-lock)"];
+      const colors = is7702
+        ? ["var(--c-ver)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-out)", "var(--c-out)", "var(--c-out)", "var(--c-wit)", "var(--c-flag)", "var(--c-lock)", "var(--c-lock)", "var(--c-lock)"]
+        : ["var(--c-ver)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-in)", "var(--c-out)", "var(--c-out)", "var(--c-out)", "var(--c-wit)", "var(--c-lock)", "var(--c-lock)", "var(--c-lock)"];
       root.items.forEach((it, i) => {
         const toIdx = isTyped ? 5 : 3, hexFrom = isTyped ? 7 : 5;
-        const val = it.type === 'list' ? `${it.items.length} items`
+        const val = it.type === 'list' ? (is7702 && i === 9 ? `${it.items.length} delegation(s)` : `${it.items.length} items`)
           : (i === toIdx || i >= hexFrom) ? `0x${bytesToHex(it.data) || '0'}`
           : bytesToBigIntBE(it.data).toString();        
         segments.push({ id: segments.length, label: labels[i] || `Field #${i}`, value: val, start: it.start, end: it.end, color: colors[i] || "var(--c-in)" });
@@ -283,8 +289,14 @@
     function rebuildEthRawHex(tx) {
       const q = (v) => (!v || v === '0x0' || v === '0x00') ? '0x' : '0x' + BigInt(v).toString(16);
       const al = (tx.accessList || []).map(a => [a.address, a.storageKeys || []]);
-      return parseInt(tx.type || '0x0', 16) === 2
-        ? '0x02' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', al, q(tx.yParity || tx.v), q(tx.r), q(tx.s)])
+      const type = parseInt(tx.type || '0x0', 16);
+      const sig = [q(tx.yParity != null ? tx.yParity : tx.v), q(tx.r), q(tx.s)];
+      if (type === 4) {
+        const auth = (tx.authorizationList || []).map(a => [q(a.chainId), a.address, q(a.nonce), q(a.yParity != null ? a.yParity : a.v), q(a.r), q(a.s)]);
+        return '0x04' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', al, auth, ...sig]);
+      }
+      return type === 2
+        ? '0x02' + encodeRLP([q(tx.chainId || '0x1'), q(tx.nonce), q(tx.maxPriorityFeePerGas), q(tx.maxFeePerGas), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', al, ...sig])
         : '0x' + encodeRLP([q(tx.nonce), q(tx.gasPrice), q(tx.gas), tx.to || '0x', q(tx.value), tx.input || '0x', q(tx.v), q(tx.r), q(tx.s)]);
     }
 
@@ -360,7 +372,7 @@
           ({ bytes } = hexToBytes(fetchedHex));
         }
 
-        if ((bytes[0] <= 0x03 && bytes[1] >= 0xc0) || bytes[0] >= 0xf7) {
+        if ((bytes[0] <= 0x04 && bytes[1] >= 0xc0) || bytes[0] >= 0xf7) {
           renderResults(bytes, decodeEth(bytes), { chain: 'evm' });
           grid.style.display = 'grid';
           return;
@@ -462,8 +474,12 @@
       const rows = [];
       if (ctx.chain === 'evm') {
         const idHex = segVal(segments, /^Chain ID$/);
-        const id = idHex ? Number(idHex) : null;
-        rows.push(['Chain', id ? `${CHAIN_NAMES[id] || 'EVM chain'} (chain ID ${id})` : 'EVM transaction with no chain ID (legacy, no replay protection)']);
+        let id = idHex ? Number(idHex) : null;
+        if (id == null) {
+          const v = Number(segVal(segments, /^v$/) || NaN);
+          if (v >= 35) id = Math.floor((v - 35) / 2);
+        }
+        rows.push(['Chain', id != null ? `${CHAIN_NAMES[id] || 'EVM chain'} (chain ID ${id})` : 'EVM transaction with no chain ID (legacy, no replay protection)']);
         const to = segVal(segments, /^To Address$/);
         const wei = segVal(segments, /^Value \(wei\)$/);
         const data = (segVal(segments, /^Calldata$/) || '0x').replace(/^0x/, '');
@@ -717,7 +733,7 @@
   };
   const CHAINS = { 1: 'Ethereum', 10: 'Optimism', 56: 'BNB Smart Chain', 97: 'BSC Testnet', 100: 'Gnosis', 137: 'Polygon', 250: 'Fantom', 324: 'zkSync Era', 8453: 'Base', 42161: 'Arbitrum One', 43114: 'Avalanche C-Chain', 59144: 'Linea', 11155111: 'Sepolia (testnet)' };
   const evmChainId = b => {
-    const typed = b[0] <= 0x03, root = decodeRLP(b, typed ? 1 : 0);
+    const typed = b[0] <= 0x04, root = decodeRLP(b, typed ? 1 : 0);
     if (typed) return Number(bytesToBigIntBE(root.items[0].data));
     const v = bytesToBigIntBE(root.items[6].data);
     return v >= 35n ? Number((v - 35n) / 2n) : null;
@@ -727,7 +743,7 @@
       const h = s.replace(/^0x/i, '');
       if (!/^[0-9a-f]+$/i.test(h) || h.length % 2) return;
       const b = h2b(h);
-      if (!((b[0] <= 3 && b[1] >= 0xc0) || b[0] >= 0xf7)) return;
+      if (!((b[0] <= 4 && b[1] >= 0xc0) || b[0] >= 0xf7)) return;
       const id = evmChainId(b);
       const nm = id == null ? 'Unknown (pre-EIP-155 legacy tx, no chain ID, no replay protection)' : `${CHAINS[id] || 'Unknown EVM chain'} (chain ID ${id})`;
       show('<h2>EVM transaction</h2>' + kv([['Network', nm], ['Why this matters', 'The chain ID is covered by the signature, so a tx signed for one EVM chain (Ethereum = 1) cannot be replayed on another (BNB Smart Chain = 56). The byte layout is otherwise identical on all EVM chains.']]));
@@ -740,7 +756,7 @@
       try {
         const tx = await rpc(c.rpcs, 'eth_getTransactionByHash', [h]);
         if (!tx) { errs.push(`${c.name}: not found`); continue; }
-        if (!['0x0', '0x2'].includes(tx.type || '0x0')) throw new Error(`tx type ${tx.type} can't be rebuilt (only legacy and EIP-1559)`);
+        if (!['0x0', '0x2', '0x4'].includes(tx.type || '0x0')) throw new Error(`tx type ${tx.type} can't be rebuilt (supported: legacy 0x0, EIP-1559 0x2, EIP-7702 0x4)`);
         const hex = rebuildEthRawHex(tx); window.fetchedRawHex = hex;
         const b = h2b(hex.slice(2)); renderResults(b, decodeEth(b), { chain: 'evm' }); $('outputGrid').style.display = 'grid';
         show(`<h2>${esc(c.name)} transaction</h2>` + kv([['Network', `${c.name} (chain ID ${id})`], ['Status', tx.blockNumber ? 'Included in block ' + parseInt(tx.blockNumber, 16) : 'Pending (mempool)'], ['From (recovered by the node from the signature)', tx.from], ['Tx hash', h]]));
@@ -823,6 +839,13 @@
     window.fetchedRawHex = tx.raw_data_hex; await showTron(h2b(tx.raw_data_hex), { tx, inf });
   }
   async function tronWallet(a) {
+    try { return await tronGridWallet(a); }
+    catch (e) {
+      try { return await tronScanWallet(a, e.message); }
+      catch (e2) { throw new Error('TronGrid: ' + e.message + ' · TronScan: ' + e2.message); }
+    }
+  }
+  async function tronGridWallet(a) {
     const T = 'https://api.trongrid.io/v1/accounts/' + a;
     const [acc, txs, tt] = await Promise.all([jget(T), jget(T + '/transactions?limit=20').catch(() => null), jget(T + '/transactions/trc20?limit=20').catch(() => null)]);
     const d = acc.data && acc.data[0];
@@ -849,6 +872,35 @@
       ['Token balances (TRC20)', bal.length ? bal.join('  ·  ') : 'none'],
       Object.keys(flows).length ? ['Net flow in last 20 token transfers', Object.entries(flows).map(([s, f]) => `${s}: +${f.in.toLocaleString()} / -${f.out.toLocaleString()}`).join('  ·  ')] : null
     ]) + sub('Recent TRX / contract transactions') + (rows.length ? tbl(['TxID', 'Type', 'Dir', 'Value', 'Counterparty / contract', 'Result', 'Time'], rows) : note('none returned')) + sub('Recent TRC20 transfers') + (trows.length ? tbl(['TxID', 'Token', 'Dir', 'Amount', 'Counterparty', 'Time'], trows) : note('none returned')) + note('Click a TxID to decode it. Public TronGrid is rate-limited; if lists are empty, retry in a few seconds.'));
+  }
+
+  async function tronScanWallet(a, why) {
+    const B = 'https://apilist.tronscanapi.com/api/';
+    const [acc, txs, tt] = await Promise.all([
+      jget(B + 'account?address=' + a),
+      jget(B + 'transaction?sort=-timestamp&count=true&limit=20&start=0&address=' + a).catch(() => null),
+      jget(B + 'token_trc20/transfers?limit=20&start=0&sort=-timestamp&relatedAddress=' + a).catch(() => null)
+    ]);
+    if (!acc || !acc.address) return show('<h2>Tron wallet</h2>' + kv([['Status', 'Not activated on-chain (has never received TRX or tokens)']]));
+    const CT = { 1: 'Transfer', 2: 'TransferAsset', 4: 'Vote', 11: 'Freeze', 12: 'Unfreeze', 13: 'Withdraw', 30: 'Deploy', 31: 'Contract call', 54: 'FreezeV2', 55: 'UnfreezeV2' };
+    const bal = (acc.trc20token_balances || []).slice(0, 8).map(o => `${o.tokenAbbr || o.tokenId}: ${(Number(o.balance) / 10 ** (o.tokenDecimal || 0)).toLocaleString()}`);
+    const rows = [];
+    for (const t of (txs && txs.data) || []) {
+      const out = t.ownerAddress === a, amt = t.contractData && t.contractData.amount;
+      rows.push([txLink(t.hash, 'tron'), CT[t.contractType] || String(t.contractType), out ? 'out' : 'in', amt != null ? (Number(amt) / 1e6) + ' TRX' : '—', out ? t.toAddress : t.ownerAddress, t.revert ? 'REVERT' : t.confirmed ? 'SUCCESS' : 'pending', fmtTime(t.timestamp / 1000)]);
+    }
+    const flows = {}, trows = ((tt && tt.token_transfers) || []).map(t => {
+      const dec = Number(t.tokenInfo && t.tokenInfo.tokenDecimal) || 0, amt = Number(t.quant) / 10 ** dec, out = t.from_address === a, sym = (t.tokenInfo && t.tokenInfo.tokenAbbr) || 'TRC20';
+      flows[sym] = flows[sym] || { in: 0, out: 0 }; flows[sym][out ? 'out' : 'in'] += amt;
+      return [txLink(t.transaction_id, 'tron'), sym, out ? 'out' : 'in', amt.toLocaleString(undefined, { maximumFractionDigits: 6 }), out ? t.to_address : t.from_address, fmtTime(t.block_ts / 1000)];
+    });
+    show('<h2>Tron wallet</h2>' + kv([
+      ['Address', a], ['TRX balance', ((acc.balance || 0) / 1e6).toLocaleString() + ' TRX'],
+      ['Created', acc.date_created ? fmtTime(acc.date_created / 1000) : 'unknown'], ['Last operation', acc.latest_operation_time ? fmtTime(acc.latest_operation_time / 1000) : 'unknown'],
+      ['Key setup', 'Not reported by TronScan'],
+      ['Token balances (TRC20)', bal.length ? bal.join('  ·  ') : 'none'],
+      Object.keys(flows).length ? ['Net flow in last 20 token transfers', Object.entries(flows).map(([s, f]) => `${s}: +${f.in.toLocaleString()} / -${f.out.toLocaleString()}`).join('  ·  ')] : null
+    ]) + sub('Recent TRX / contract transactions') + (rows.length ? tbl(['TxID', 'Type', 'Dir', 'Value', 'Counterparty / contract', 'Result', 'Time'], rows) : note('none returned')) + sub('Recent TRC20 transfers') + (trows.length ? tbl(['TxID', 'Token', 'Dir', 'Amount', 'Counterparty', 'Time'], trows) : note('none returned')) + note('TronGrid failed (' + esc(why) + '), so this data comes from TronScan. Click a TxID to decode it.'));
   }
 
   // ---------- Solana ----------
@@ -1026,9 +1078,19 @@
   function showXmr(b) { const { segs, F } = xmrDecode(b); renderResults(b, segs, { chain: 'xmr' }); $('outputGrid').style.display = 'grid'; show(xmrPanel(F, b.length)); }
   async function xmrHash(s) {
     const h = s.replace(/^0x/i, '').toLowerCase(), errs = []; let hex = null;
-    try { const j = await jget(`https://xmrchain.net/api/rawtransaction/${h}`); hex = j && j.data && j.data.tx_hex; if (!hex) errs.push('xmrchain.net: not found'); } catch (e) { errs.push('xmrchain.net: ' + e.message); }
-    if (!hex) { try { const j = await jget('https://xmr-node.cakewallet.com:18081/get_transactions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ txs_hashes: [h], decode_as_json: false }) }); hex = j.txs && j.txs[0] && j.txs[0].as_hex; if (!hex) errs.push('cakewallet node: not found'); } catch (e) { errs.push('cakewallet node: ' + e.message); } }
-    if (!hex) throw new Error('lookup failed (' + errs.join(' · ') + '). Browsers can only reach Monero explorers or nodes that allow CORS, so paste the raw tx hex instead');
+    try {
+      const r = await fetch('https://xmr.nodely.dev:18089/get_transactions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ txs_hashes: [h], decode_as_json: false }) });
+      if (r.ok) { const j = await r.json(); const t = j.txs && j.txs[0]; hex = (t && (t.as_hex || t.txs_as_hex)) || null; }
+      if (!hex) errs.push('xmr.nodely.dev: not found');
+    } catch (e) { errs.push('xmr.nodely.dev: ' + e.message); }
+    if (!hex) {
+      try {
+        const r = await fetch(`https://monerospace.org/api/tx/${h}/hex`);
+        if (r.ok) { const t = (await r.text()).trim(); if (/^[0-9a-f]+$/i.test(t) && t.length > 200) hex = t; }
+        if (!hex) errs.push('monerospace.org: not found');
+      } catch (e) { errs.push('monerospace.org: ' + e.message); }
+    }
+    if (!hex) throw new Error('lookup failed (' + errs.join(' · ') + '). The public Monero node and explorer can rate-limit, or miss very new or old txs. Paste the raw tx hex instead');
     window.fetchedRawHex = hex; showXmr(h2b(hex));
   }
   const xmrB58 = s => {
