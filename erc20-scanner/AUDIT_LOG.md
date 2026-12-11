@@ -30,6 +30,16 @@ confirmed by a command, not by reading code alone.
   -25), maturity MATURE 100/100 with 3.3 years of history, 21 pools, $125.94M
   liquidity and 13,350,498 holders. The share link matched the current URL, and
   switching to Ethereum cleared the report immediately.
+- Live Space after `56f1604`: USDC Ethereum SAFE / A 0/100, USDC Base SAFE / A
+  1/100, UNI SAFE / A 1/100, AERO SAFE / A 1/100. Every report carried the
+  verified badge and the separate admin axis; centralization was 66 HIGH for
+  USDC Ethereum, 65 HIGH for USDC Base, and 0 MINIMAL for UNI and AERO. Maturity
+  was MATURE 96, 100, 85 and 85.
+- The first AERO live pass skipped the transfer leg because the atomic quote
+  helper always used the Uniswap V2 quote, even for an Aerodrome route. Fixed
+  `src/simulation/atomic-probes.ts` to quote `route.buyRoutes` for Aerodrome.
+  Local AERO now measures a 0.00% buy tax, 0.00% sell tax and 0.00% transfer
+  tax, with all three legs successful.
 
 ## 2026-12-10
 

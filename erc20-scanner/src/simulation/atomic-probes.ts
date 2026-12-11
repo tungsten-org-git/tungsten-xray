@@ -4,7 +4,14 @@ import type { StateOverride } from '../rpc.js';
 import type { LimitProbe } from '../types.js';
 import { randomAddress } from '../utils/index.js';
 import type { AtomicSimulationInputs } from './atomic.js';
-import { encodeV2Call, encodeV3Swap, getV2AmountsOut, quoteV3, type SimulationRoute } from './route.js';
+import {
+  encodeV2Call,
+  encodeV3Swap,
+  getAerodromeAmountsOut,
+  getV2AmountsOut,
+  quoteV3,
+  type SimulationRoute,
+} from './route.js';
 
 const PROBE_BALANCE = 100n * 10n ** 18n;
 
@@ -15,6 +22,16 @@ export async function expectedBuyAmount(
   offsetBlocks: number,
 ): Promise<bigint | null> {
   try {
+    if (route.kind === 'aerodrome-v2') {
+      const amounts = await getAerodromeAmountsOut(
+        inputs.rpc,
+        route.router,
+        route.amountInWei,
+        route.buyRoutes,
+        inputs.blockNumber + offsetBlocks,
+      );
+      return amounts[amounts.length - 1] ?? null;
+    }
     if (route.version === 'v2') {
       const amounts = await getV2AmountsOut(
         inputs.rpc,
