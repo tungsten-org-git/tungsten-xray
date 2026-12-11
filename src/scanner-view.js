@@ -348,12 +348,11 @@ function scheduleAutoScan() {
   }, 250);
 }
 
-function restoreCardButton(button, label, delay = 1900) {
+function restoreCardButton(button, label, originalLabel, delay = 1900) {
   if (!button) return;
-  if (!button.dataset.cardOriginalLabel) button.dataset.cardOriginalLabel = button.textContent;
   button.textContent = label;
   setTimeout(() => {
-    button.textContent = button.dataset.cardOriginalLabel || 'Share card';
+    if (button.isConnected) button.textContent = originalLabel;
   }, delay);
 }
 
@@ -368,17 +367,18 @@ async function handleShareCard(kind, button) {
     return;
   }
   if (button) button.disabled = true;
+  const originalLabel = kind === 'copy' ? 'Copy Image' : 'Download Card';
   try {
     if (kind === 'copy') {
       await copyShareCard(report);
-      restoreCardButton(button, 'Image copied!');
+      restoreCardButton(button, 'Image copied!', originalLabel);
     } else {
       if (button) button.textContent = 'Rendering…';
       await downloadShareCard(report);
-      restoreCardButton(button, 'Card saved!');
+      restoreCardButton(button, 'Card saved!', originalLabel);
     }
   } catch (error) {
-    restoreCardButton(button, 'Failed — retry');
+    restoreCardButton(button, 'Failed — retry', originalLabel);
     toast(error && error.message ? error.message : 'The share card could not be created.');
   } finally {
     if (button) button.disabled = false;

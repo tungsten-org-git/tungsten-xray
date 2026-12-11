@@ -456,10 +456,10 @@ export function renderReport(report) {
       + copyKindButton('share', 'Copy a share link that opens this scan', 'Copy share link')
       + copyKindButton('summary', 'Copy plain-English summary', 'Copy summary')
       + '<button type="button" class="copy-btn card-action" data-share-card="download"'
-      + ' aria-label="Download this verdict as a PNG card" title="Download this verdict as a PNG card">Download card</button>'
+      + ' aria-label="Download this verdict as a PNG card" title="Download this verdict as a PNG card">Download Card</button>'
       + (canCopyImage()
         ? '<button type="button" class="copy-btn card-action" data-share-card="copy"'
-          + ' aria-label="Copy this verdict card as an image" title="Copy this verdict card as an image">Copy image</button>'
+          + ' aria-label="Copy this verdict card as an image" title="Copy this verdict card as an image">Copy Image</button>'
         : '')
       + copyKindButton('json', 'Copy full JSON report', 'Copy JSON')
       + '</div>',

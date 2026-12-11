@@ -493,3 +493,20 @@ confirmed by a command, not by reading code alone.
   horizontal overflow, and Step 1/Step 2 both fit.
 - Checks: `npm run typecheck`, `npm run lint`, `npm test` and
   `npm run build:web` pass. The full suite is 153 passed and 5 live-only skipped.
+- Hugging Face release `7c7740c` was built from a clean worktree of `hf/main`,
+  preserving the Space `README.md` (`sdk: static`) and `.gitattributes`. It
+  excludes `AGENTS.md`, `.gitignore`, `tests/`, `.env.local`, build caches and
+  screenshots. Author and committer are
+  `Tungsten Fern <tungsten-fern@users.noreply.huggingface.co>` with no AI
+  trailers. The Space URL is
+  `https://tungsten-fern-blockchain-xray.static.hf.space`.
+- Production verification on that Space: the exact hero subheadline and trust
+  badge render, BSC USDT scans in 2.2 s as SAFE / A 1/100 with the BSC pill and
+  blue-chip badge, and Download Card produced a 1200x1520 PNG. The fresh
+  origin counted exactly one free scan.
+- The production click exposed a label regression: the download button stored
+  `Rendering…` as its restore label. The restore now receives the exact fixed
+  label. `Download Card` and `Copy Image` are title-cased as requested; after a
+  download the button shows `Card saved!`, after a copy `Image copied!`, and both
+  return to their original labels. Verified in the preview before the follow-up
+  push.
