@@ -48,14 +48,22 @@ export async function analyzeLiquidity(inputs: LiquidityInputs): Promise<Liquidi
   ]);
 
   const pools: LiquidityPool[] = [];
-  for (const candidate of candidates) {
-    try {
-      const pool =
-        candidate.version === 'v2'
-          ? await readV2Pool(inputs, candidate, quoteUsd)
-          : await readV3Pool(inputs, candidate, quoteUsd);
-      if (pool) pools.push(pool);
-    } catch {
+  // Every discovered pool is independent. Read them concurrently instead of
+  // walking the list one RPC round trip at a time.
+  const settledPools = await Promise.allSettled(
+    candidates.map((candidate) =>
+      candidate.version === 'v2'
+        ? readV2Pool(inputs, candidate, quoteUsd)
+        : readV3Pool(inputs, candidate, quoteUsd),
+    ),
+  );
+  for (let index = 0; index < settledPools.length; index += 1) {
+    const result = settledPools[index];
+    const candidate = candidates[index];
+    if (!result || !candidate) continue;
+    if (result.status === 'fulfilled') {
+      if (result.value) pools.push(result.value);
+    } else {
       limitations.push(`Failed to read ${candidate.dex.name} pool ${candidate.address}.`);
     }
   }
@@ -351,35 +359,41 @@ async function analyzeLpToken(
     return { burnedPercent: 0, lockedPercent: 0, holders: [], notes: ['LP total supply is zero.'] };
   }
 
-  const burnResults = await inputs.rpc.batch<Hex>(
-    BURN_ADDRESSES.map((address) => ({
-      method: 'eth_call',
-      params: [
-        {
-          to: pair,
-          data: `${BALANCE_OF_SELECTOR}${encodeAbiParameters([{ type: 'address' }], [address]).slice(2)}`,
-        },
-        blockTag(inputs.blockNumber),
-      ],
-    })),
-  );
-  const burns = BURN_ADDRESSES.map((address, index) => ({
-    address,
-    balance: burnResults[index]?.result ? decodeSingleUint(burnResults[index]?.result ?? '0x') ?? 0n : 0n,
+  const burnCalls = BURN_ADDRESSES.map((address) => ({
+    method: 'eth_call',
+    params: [
+      {
+        to: pair,
+        data: `${BALANCE_OF_SELECTOR}${encodeAbiParameters([{ type: 'address' }], [address]).slice(2)}`,
+      },
+      blockTag(inputs.blockNumber),
+    ],
   }));
-
-  let escrowBalance = 0n;
-  try {
-    const data = await inputs.rpc.call(
+  const escrowCall = {
+    method: 'eth_call',
+    params: [
       {
         to: pair,
         data: `${BALANCE_OF_SELECTOR}${encodeAbiParameters([{ type: 'address' }], [inputs.address]).slice(2)}`,
       },
-      inputs.blockNumber,
-    );
-    escrowBalance = decodeSingleUint(data) ?? 0n;
+      blockTag(inputs.blockNumber),
+    ],
+  };
+
+  let burns: Array<{ address: Address; balance: bigint }> = [];
+  let escrowBalance = 0n;
+  try {
+    // Burn balances and the token-contract escrow balance share one batch.
+    const lpBalances = await inputs.rpc.batch<Hex>([...burnCalls, escrowCall]);
+    burns = BURN_ADDRESSES.map((address, index) => ({
+      address,
+      balance: lpBalances[index]?.result ? decodeSingleUint(lpBalances[index]?.result ?? '0x') ?? 0n : 0n,
+    }));
+    escrowBalance = lpBalances[BURN_ADDRESSES.length]?.result
+      ? decodeSingleUint(lpBalances[BURN_ADDRESSES.length]?.result ?? '0x') ?? 0n
+      : 0n;
   } catch {
-    notes.push('LP balance held by the token contract could not be read.');
+    notes.push('LP burn and escrow balances could not be read.');
   }
 
   const holderRows: Array<{ address: Address; balance: bigint; tags: string[]; kind: LpHolder['kind']; label: string | null }> = [];

@@ -67,6 +67,7 @@ export interface BlockscoutAddressInfo extends BlockscoutAddress {
 
 export interface BlockscoutClientOptions {
   timeoutMs?: number;
+  retries?: number;
   logger?: Logger;
   userAgent?: string;
 }
@@ -74,12 +75,16 @@ export interface BlockscoutClientOptions {
 export class BlockscoutClient {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
+  private readonly retries: number;
   private readonly logger: Logger | undefined;
   private readonly userAgent: string;
+  private readonly tokenCache = new Map<string, Promise<BlockscoutTokenInfo | null>>();
+  private readonly holdersCache = new Map<string, Promise<BlockscoutHolderItem[]>>();
 
   constructor(baseUrl: string, options: BlockscoutClientOptions = {}) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs ?? 20_000;
+    this.retries = Math.max(0, options.retries ?? 1);
     this.logger = options.logger;
     this.userAgent = options.userAgent ?? 'erc20-token-scanner/1.0';
   }
@@ -89,14 +94,36 @@ export class BlockscoutClient {
   }
 
   async getToken(address: Address): Promise<BlockscoutTokenInfo | null> {
-    return this.get<BlockscoutTokenInfo>(`/api/v2/tokens/${address}`);
+    const key = address.toLowerCase();
+    const cached = this.tokenCache.get(key);
+    if (cached) return cached;
+    const pending = this.get<BlockscoutTokenInfo>(`/api/v2/tokens/${address}`);
+    this.tokenCache.set(key, pending);
+    return pending;
   }
 
   async getTokenHolders(address: Address, maxPages = 1): Promise<BlockscoutHolderItem[]> {
+    const key = `${address.toLowerCase()}:${maxPages}`;
+    const cached = this.holdersCache.get(key);
+    if (cached) return cached;
+    const pending = this.loadTokenHolders(address, maxPages);
+    this.holdersCache.set(key, pending);
+    return pending;
+  }
+
+  private async loadTokenHolders(address: Address, maxPages: number): Promise<BlockscoutHolderItem[]> {
     const items: BlockscoutHolderItem[] = [];
     let query = '';
     for (let page = 0; page < maxPages; page += 1) {
-      const payload = await this.get<BlockscoutHoldersPage>(`/api/v2/tokens/${address}/holders${query}`);
+      let payload: BlockscoutHoldersPage | null = null;
+      // Blockscout intermittently returns 500 for the holder page when it is
+      // requested at the same time as the token summary. A short retry is
+      // enough; the browser pipeline starts this call early.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        payload = await this.get<BlockscoutHoldersPage>(`/api/v2/tokens/${address}/holders${query}`);
+        if (payload && Array.isArray(payload.items)) break;
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 300));
+      }
       if (!payload || !Array.isArray(payload.items)) break;
       items.push(...payload.items);
       const next = payload.next_page_params;
@@ -121,7 +148,7 @@ export class BlockscoutClient {
     try {
       const payload = await fetchJson<T | { message?: string }>(url, {
         timeoutMs: this.timeoutMs,
-        retries: 2,
+        retries: this.retries,
         userAgent: this.userAgent,
       });
       if (payload && typeof payload === 'object' && 'message' in payload && !('items' in payload)) {

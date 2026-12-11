@@ -21,12 +21,19 @@ export interface HolderAnalysisInputs {
   metadata: TokenMetadata;
   creation: CreationFacts;
   blockscout: BlockscoutClient | null;
+  /** Holder addresses already fetched by a fast indexer such as Routescan. */
+  prefetchedHolders?: BlockscoutHolderItem[];
+  holderSource?: 'blockscout' | 'routescan';
+  /** Browser scans only need the indexed page count, not a second token call. */
+  skipTokenSummary?: boolean;
   knownPools: KnownPoolLabel[];
   owner: Address | null;
   ownerBalance: bigint | null;
   includeHolders: boolean;
   /** Browser scans skip the multi-million-block log scan when Blockscout fails. */
   useLogFallback?: boolean;
+  /** Browser scans trust Blockscout's is_contract flag instead of extra getCode calls. */
+  verifyHolderCode?: boolean;
 }
 
 interface Candidate {
@@ -49,10 +56,16 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
     return emptyHolders(totalSupply, ['Holder analysis was disabled by the caller.']);
   }
 
-  const blockscoutToken = inputs.blockscout ? await inputs.blockscout.getToken(inputs.address) : null;
-  const indexedHolders = inputs.blockscout
-    ? await inputs.blockscout.getTokenHolders(inputs.address, 1)
-    : [];
+  const [blockscoutToken, indexedHolders] = await Promise.all([
+    inputs.blockscout && inputs.skipTokenSummary !== true
+      ? inputs.blockscout.getToken(inputs.address)
+      : Promise.resolve(null),
+    inputs.prefetchedHolders !== undefined
+      ? Promise.resolve(inputs.prefetchedHolders)
+      : inputs.blockscout
+        ? inputs.blockscout.getTokenHolders(inputs.address, 1)
+        : Promise.resolve([]),
+  ]);
   if (inputs.blockscout && indexedHolders.length === 0) {
     limitations.push('Blockscout returned no holder page for this token.');
   }
@@ -67,12 +80,13 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
     blockscout: item.address,
     tags: tagNames(item.address.metadata?.tags),
   }));
-  let source: HolderFacts['source'] = candidates.length > 0 ? 'blockscout' : 'none';
+  let source: HolderFacts['source'] = candidates.length > 0 ? (inputs.holderSource ?? 'blockscout') : 'none';
   let coverage: HolderFacts['coverage'] = candidates.length > 0 ? 'full' : 'unavailable';
 
   if (candidates.length === 0) {
     if (inputs.useLogFallback === false) {
-      limitations.push('The on-chain transfer-log holder fallback was skipped in browser mode.');
+      const sourceName = inputs.holderSource === 'routescan' ? 'Routescan' : 'Blockscout';
+      limitations.push(`The ${sourceName} holder lookup returned no rows; the on-chain transfer-log fallback was skipped in browser mode.`);
       return emptyHolders(totalSupply, limitations);
     }
     const logResult = await scanTransferLogs(inputs);
@@ -87,6 +101,8 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
     if (logResult.totalHolders > 0) {
       limitations.push(`Log scan observed ${logResult.totalHolders} distinct holders; this is not a full holder registry.`);
     }
+  } else if (inputs.holderSource === 'routescan') {
+    limitations.push('Top holder addresses come from Routescan; every listed balance is re-read from the contract at the pinned block.');
   } else {
     limitations.push('Top holders are indexed by Blockscout, then every listed balance is re-read from the contract at the pinned block.');
   }
@@ -111,12 +127,26 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
   }
 
   const allCandidates = [...candidateMap.values()];
-  const balanceMap = await readBalances(inputs.rpc, inputs.address, allCandidates.map((item) => item.address), inputs.blockNumber);
+  const verifyCode = inputs.verifyHolderCode !== false;
+  const flagAddresses = allCandidates
+    .filter((candidate) => !knownPoolMap.has(candidate.address.toLowerCase()))
+    .slice(0, 40)
+    .map((item) => item.address);
+
+  const [balanceMap, contractFlags] = await Promise.all([
+    readBalances(inputs.rpc, inputs.address, allCandidates.map((item) => item.address), inputs.blockNumber),
+    verifyCode
+      ? readContractFlags(inputs.rpc, flagAddresses, inputs.blockNumber)
+      : Promise.resolve(new Map<string, boolean>()),
+  ]);
   for (const candidate of allCandidates) {
     const result = balanceMap.get(candidate.address.toLowerCase());
     if (result && result.ok) {
       candidate.value = result.value ?? 0n;
     }
+    const known = contractFlags.get(candidate.address.toLowerCase());
+    if (known !== undefined) candidate.isContract = known;
+    else candidate.isContract = candidate.blockscout?.is_contract;
   }
 
   const verifiedResults = [...balanceMap.values()].filter((value) => value.ok).length;
@@ -125,15 +155,8 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
     return emptyHolders(totalSupply, limitations);
   }
 
-  const contractFlags = await readContractFlags(
-    inputs.rpc,
-    allCandidates.filter((candidate) => !knownPoolMap.has(candidate.address.toLowerCase())).slice(0, 40).map((item) => item.address),
-    inputs.blockNumber,
-  );
-  for (const candidate of allCandidates) {
-    const known = contractFlags.get(candidate.address.toLowerCase());
-    if (known !== undefined) candidate.isContract = known;
-    else candidate.isContract = candidate.blockscout?.is_contract;
+  if (!verifyCode) {
+    limitations.push('Fast browser mode uses Blockscout contract labels instead of extra eth_getCode checks.');
   }
 
   // Detect unlabelled AMM pools among contract holders by their token0()/token1() surface.
@@ -205,7 +228,9 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
     burnedPercentOfTotal: percent(burnedSupply, totalSupply),
   };
 
-  if (topRows.length > 0 && source === 'blockscout') {
+  if (topRows.length > 0 && source === 'routescan') {
+    limitations.push('Only the Routescan holder page (up to 50 addresses) is inspected; smaller holders are not enumerated.');
+  } else if (topRows.length > 0 && source === 'blockscout') {
     limitations.push('Only the Blockscout holder page (up to 50 addresses) is inspected; smaller holders are not enumerated.');
   }
   if (burnedSupply === 0n) limitations.push('No tokens are held at known burn addresses.');

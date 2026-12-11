@@ -285,7 +285,7 @@ export interface HolderConcentration {
 }
 
 export interface HolderFacts {
-  source: 'blockscout' | 'onchain_logs' | 'mixed' | 'none';
+  source: 'blockscout' | 'routescan' | 'onchain_logs' | 'mixed' | 'none';
   coverage: 'full' | 'partial' | 'unavailable';
   blockNumber: number;
   totalHolders: number | null;

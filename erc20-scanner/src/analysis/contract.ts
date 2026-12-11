@@ -38,6 +38,9 @@ export interface ContractAnalysisInputs {
   includeSource: boolean;
   /** Browser scans can skip the deployer search to save RPC calls. */
   includeCreation?: boolean;
+  /** Code and metadata already read by a fast browser pipeline. */
+  code?: Hex;
+  metadata?: TokenMetadata;
 }
 
 export interface ContractAnalysisResult {
@@ -53,13 +56,14 @@ export interface ContractAnalysisResult {
 
 export async function analyzeContract(inputs: ContractAnalysisInputs): Promise<ContractAnalysisResult> {
   const { rpc, address, blockNumber, logger } = inputs;
-  const code = await rpc.getCode(address, blockNumber);
+  const code = inputs.code ?? await rpc.getCode(address, blockNumber);
   if (code === '0x') {
     throw new Error(`Address ${address} has no contract code at block ${blockNumber}`);
   }
 
   const bytecode = analyzeBytecode(code);
-  const blockscoutToken = inputs.blockscout ? await inputs.blockscout.getToken(address) : null;
+  // A prefetched metadata object already contains the Blockscout hints.
+  const blockscoutToken = !inputs.metadata && inputs.blockscout ? await inputs.blockscout.getToken(address) : null;
 
   const proxyResult = await detectProxy(rpc, address, code, blockNumber, { logger });
   const proxy = proxyResult.facts;
@@ -121,6 +125,7 @@ export async function analyzeContract(inputs: ContractAnalysisInputs): Promise<C
     source,
     proxy,
     deployer: null,
+    metadata: inputs.metadata,
     tokenNameHint: hints.name,
     tokenSymbolHint: hints.symbol,
     totalSupplyHint: hints.totalSupply,
@@ -347,8 +352,10 @@ async function buildFunctionInventory(
       .filter((selector) => !metadata.has(selector))
       .filter((selector) => isLikelyCustomSelector(selector))
       .slice(0, 16);
-    for (const selector of lookups) {
-      const signature = await fourbyte.lookup(selector as Hex);
+    const signatures = await Promise.all(
+      lookups.map(async (selector) => [selector, await fourbyte.lookup(selector as Hex)] as const),
+    );
+    for (const [selector, signature] of signatures) {
       if (!signature) continue;
       const name = signature.slice(0, signature.indexOf('('));
       metadata.set(selector.toLowerCase(), {

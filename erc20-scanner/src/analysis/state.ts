@@ -55,6 +55,8 @@ export interface TokenStateInputs {
   source: SourceFacts | null;
   proxy: ProxyFacts;
   deployer: Address | null;
+  /** Metadata already read by a fast browser pipeline. */
+  metadata?: TokenMetadata;
   tokenNameHint?: string | null;
   tokenSymbolHint?: string | null;
   totalSupplyHint?: string | null;
@@ -64,7 +66,7 @@ export interface TokenStateInputs {
 export async function readTokenState(inputs: TokenStateInputs): Promise<TokenStateResult> {
   const { rpc, address, block, abi, functions, source, proxy, deployer } = inputs;
 
-  const metadata = await readMetadata(rpc, address, block, inputs);
+  const metadata = inputs.metadata ?? await readMetadata(rpc, address, block, inputs);
   const totalSupply = metadata.totalSupply ? BigInt(metadata.totalSupply) : 0n;
 
   const [ownerRaw, pendingOwnerRaw, adminRaw, pausedRaw] = await Promise.all([
@@ -78,26 +80,29 @@ export async function readTokenState(inputs: TokenStateInputs): Promise<TokenSta
   const pendingOwner = decodeAddressAllowZero(pendingOwnerRaw);
   const admin = proxy.admin ?? decodeAddressAllowZero(adminRaw);
   const paused = pausedRaw ? decodeSingleBool(pausedRaw) : null;
-  const ownerKind = owner ? await classifyAddress(rpc, owner, block) : 'UNKNOWN';
-  const adminKind = admin
+
+  const ownerKindPromise = owner ? classifyAddress(rpc, owner, block) : Promise.resolve<OwnerKind>('UNKNOWN');
+  const adminKindPromise = admin
     ? sameAddress(admin, proxy.admin)
-      ? proxy.adminKind
-      : await classifyAddress(rpc, admin, block)
-    : 'UNKNOWN';
+      ? Promise.resolve(proxy.adminKind)
+      : classifyAddress(rpc, admin, block)
+    : Promise.resolve<OwnerKind>('UNKNOWN');
+  const ownerBalancePromise = owner && !sameAddress(owner, ZERO_ADDRESS)
+    ? tryCall(
+        rpc,
+        address,
+        encodeCallData(BALANCE_OF_SELECTOR, encodeAbiParameters([{ type: 'address' }], [owner])),
+        block,
+      ).then((raw) => (raw ? decodeSingleUint(raw) : null))
+    : Promise.resolve<bigint | null>(null);
 
-  let ownerBalance: bigint | null = null;
-  if (owner && !sameAddress(owner, ZERO_ADDRESS)) {
-    const ownerBalanceRaw = await tryCall(
-      rpc,
-      address,
-      encodeCallData(BALANCE_OF_SELECTOR, encodeAbiParameters([{ type: 'address' }], [owner])),
-      block,
-    );
-    ownerBalance = ownerBalanceRaw ? decodeSingleUint(ownerBalanceRaw) : null;
-  }
-
-  const roles = await readRoles(rpc, address, block, abi, owner, admin);
-  const readouts = await readNamedStateValues(rpc, address, block, abi, metadata);
+  const [ownerKind, adminKind, ownerBalance, roles, readouts] = await Promise.all([
+    ownerKindPromise,
+    adminKindPromise,
+    ownerBalancePromise,
+    readRoles(rpc, address, block, abi, owner, admin),
+    readNamedStateValues(rpc, address, block, abi, metadata),
+  ]);
   const taxWallets = await readTaxWallets(rpc, readouts, block);
   const capabilities = buildCapabilities(functions, source, proxy);
 

@@ -264,7 +264,7 @@ const HolderEntrySchema = z.object({
 });
 
 const HolderFactsSchema = z.object({
-  source: z.enum(['blockscout', 'onchain_logs', 'mixed', 'none']),
+  source: z.enum(['blockscout', 'routescan', 'onchain_logs', 'mixed', 'none']),
   coverage: z.enum(['full', 'partial', 'unavailable']),
   blockNumber: z.number().int(),
   totalHolders: z.number().int().nullable(),

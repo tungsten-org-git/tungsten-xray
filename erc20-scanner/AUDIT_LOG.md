@@ -214,3 +214,41 @@ confirmed by a command, not by reading code alone.
 - Checks: `npm run typecheck`, `npm test` (96 passed, 4 skipped) and
   `npm run build:web` all pass. The Hugging Face push uses the requested
   commit message.
+
+### 13. Token search and browser scan latency
+
+- Added `src/token-search.js`: a 250 ms-debounced search over DexScreener and
+  the cached Uniswap default token list (jsDelivr). Ethereum-only results show
+  name, symbol, truncated address, listed/unlisted state, liquidity and DEX.
+  Curated-list matches rank above unlisted ticker clones.
+- Added a combobox/listbox dropdown with arrow-key, Enter, Escape and mouse
+  selection. Selecting a result fills the contract address and starts the
+  scan. The token list and scanner bundle preload when the tab opens.
+- Parallelized the browser pipeline in `src/browser.ts`: block, code and
+  metadata; then contract/source and liquidity; then simulation and holders.
+  Partial metadata, simulation and holder results stream to a live panel.
+- Parallelized every discovered liquidity pool and combined burn/escrow LP
+  reads into one batch. Holder addresses come from Routescan's public index
+  (50 rows, CORS); every balance is re-read on-chain and contract flags are
+  checked in one batch. Blockscout is kept for source/ABI metadata because its
+  holder page intermittently took 7–10 s or returned 500.
+- RPC defaults are now PublicNode first and Tenderly second, with a 3.5 s
+  request timeout, no retries on the primary, fast failover, 25 requests/s and
+  a 100-call batch limit. dRPC was removed; LlamaRPC and Cloudflare were not
+  used because they failed in this environment.
+- Live browser checks (signed preview, PublicNode, cold HTTP cache):
+  - PEPE: 1.8 s total (12.8 s before), grade A, 10 holder rows, buy/sell/
+    transfer 0.00%, honeypot No.
+  - UNI: 2.2 s total, grade B, 10 holder rows.
+  - USDC: 2.9 s total, grade D, 10 holder rows. The Blockscout holder page was
+    replaced after it took 10 s in testing; Routescan answered in 0.3 s.
+  - The live panel streams token metadata and taxes/honeypot before the final
+    report; the earlier PEPE run showed it at 0.45 s.
+  - Search: PEPE 0.52 s, Chainlink 0.31 s, Aave 0.52 s, USDC 0.52 s,
+    Uniswap 0.72 s. Each returned the listed official contract first; the
+    Chainlink clone was shown as unlisted below it.
+  - Small mobile view (≤560 px): the dropdown stays inside the viewport and
+    starts below the scan button. No page errors or console errors in the
+    final three-token benchmark.
+- Checks: `npm run typecheck`, `npm test` (96 passed, 4 skipped) and
+  `npm run build:web` pass.

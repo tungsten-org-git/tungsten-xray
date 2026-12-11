@@ -72,14 +72,19 @@
         <div class="scanner-form-head">
           <div>
             <h2>Token &amp; Contract Scanner</h2>
-            <p class="muted-note">Paste any Ethereum ERC-20 contract. The scan runs in your browser with public RPCs. No wallet and no backend.</p>
+            <p class="muted-note">Search by name or symbol, or paste any Ethereum ERC-20 contract. The scan runs in your browser with public RPCs. No wallet and no backend.</p>
           </div>
           <span class="pill-good">100% client-side</span>
         </div>
 
-        <label class="field-label" for="scannerAddress">Token contract address</label>
+        <label class="field-label" for="scannerAddress">Token name, symbol or contract address</label>
         <div class="scanner-input-row">
-          <input id="scannerAddress" class="scanner-input" type="text" spellcheck="false" autocomplete="off" placeholder="0x… ERC-20 contract address" />
+          <div class="token-search-wrap">
+            <input id="scannerAddress" class="scanner-input" type="text" spellcheck="false" autocomplete="off"
+              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="scannerSuggestions"
+              placeholder="PEPE, Uniswap, Chainlink, Aave, or 0x…" />
+            <div id="scannerSuggestions" class="token-suggestions" role="listbox" aria-label="Ethereum token matches" hidden></div>
+          </div>
           <button class="primary" id="scanBtn" type="button">Scan token</button>
         </div>
 
@@ -93,10 +98,10 @@
         <details class="scanner-advanced">
           <summary>Advanced settings</summary>
           <label class="field-label" for="scannerRpc">RPC endpoints (comma separated)</label>
-          <input id="scannerRpc" class="scanner-input" type="text" spellcheck="false" value="https://ethereum-rpc.publicnode.com,https://eth.drpc.org" />
+          <input id="scannerRpc" class="scanner-input" type="text" spellcheck="false" value="https://ethereum-rpc.publicnode.com,https://gateway.tenderly.co/public/mainnet" />
           <label class="check-row">
             <input id="scannerDeep" type="checkbox" />
-            <span>Deep probes: also test block and time offsets (slower)</span>
+            <span>Deep probes: add block and time-offset tax tests (6 extra simulations, slower)</span>
           </label>
         </details>
 

@@ -125,6 +125,8 @@ export interface JsonRpcClientOptions {
   maxBatchSize?: number;
   logger?: Logger;
   userAgent?: string;
+  /** Use the first healthy endpoint and fail over only when it fails. */
+  preferPrimary?: boolean;
 }
 
 interface EndpointState {
@@ -148,9 +150,13 @@ interface JsonRpcResponse {
   error?: { code?: number; message?: string; data?: unknown };
 }
 
+// PublicNode is the fastest endpoint tested. Tenderly is a state-override
+// capable fallback. LlamaRPC currently returns a Cloudflare challenge and
+// Cloudflare's public endpoint rejects eth_call in this environment, so they
+// are deliberately not in the default list.
 const DEFAULT_RPC_URLS = [
   'https://ethereum-rpc.publicnode.com',
-  'https://eth.drpc.org',
+  'https://gateway.tenderly.co/public/mainnet',
 ];
 
 /** True when the bundle is running in a browser rather than Node. */
@@ -178,6 +184,7 @@ export class JsonRpcClient {
   private readonly maxBatchSize: number;
   private readonly logger: Logger | undefined;
   private readonly userAgent: string;
+  private readonly preferPrimary: boolean;
   private nextId = 1;
   private cursor = 0;
 
@@ -202,6 +209,7 @@ export class JsonRpcClient {
     this.maxBatchSize = Math.max(1, options.maxBatchSize ?? 50);
     this.logger = options.logger;
     this.userAgent = options.userAgent ?? 'erc20-token-scanner/1.0';
+    this.preferPrimary = options.preferPrimary ?? false;
   }
 
   get endpointLabels(): string[] {
@@ -216,9 +224,11 @@ export class JsonRpcClient {
     const maxAttempts = Math.max(1, (options.retries ?? this.retries) + 1) * this.endpoints.length;
     let lastError: unknown;
     let attempts = 0;
+    const excluded = new Set<string>();
 
     while (attempts < maxAttempts) {
-      const endpoint = this.pickEndpoint();
+      const endpoint = this.pickEndpoint(excluded);
+      excluded.add(endpoint.url);
       await this.acquireSlot(endpoint);
       attempts += 1;
       try {
@@ -238,7 +248,9 @@ export class JsonRpcClient {
           endpoint: maskUrl(endpoint.url),
           error: errorMessage(error),
         });
-        if (attempts < maxAttempts) {
+        // Fail over immediately once; only back off after every endpoint has
+        // had a turn. This keeps a dead primary from stalling the scan.
+        if (attempts < maxAttempts && attempts >= this.endpoints.length) {
           await sleep(backoffMs(Math.floor(attempts / this.endpoints.length)));
         }
       }
@@ -409,21 +421,37 @@ export class JsonRpcClient {
     // fetch keeps no pooled state that we own.
   }
 
-  private pickEndpoint(): EndpointState {
+  private pickEndpoint(excluded?: Set<string>): EndpointState {
     const now = Date.now();
-    for (let offset = 0; offset < this.endpoints.length; offset += 1) {
-      const index = (this.cursor + offset) % this.endpoints.length;
-      const endpoint = this.endpoints[index];
-      if (endpoint && endpoint.openUntil <= now) {
-        this.cursor = (index + 1) % this.endpoints.length;
-        return endpoint;
-      }
+    const healthy = this.endpoints.filter((endpoint) => endpoint.openUntil <= now);
+    const available = healthy.filter((endpoint) => !excluded?.has(endpoint.url));
+
+    if (available.length > 0) {
+      if (this.preferPrimary) return available[0] as EndpointState;
+      const start = this.cursor;
+      const ordered = [...available].sort((a, b) => {
+        const aIndex = (this.endpoints.indexOf(a) - start + this.endpoints.length) % this.endpoints.length;
+        const bIndex = (this.endpoints.indexOf(b) - start + this.endpoints.length) % this.endpoints.length;
+        return aIndex - bIndex;
+      });
+      const chosen = ordered[0] as EndpointState;
+      this.cursor = (this.endpoints.indexOf(chosen) + 1) % this.endpoints.length;
+      return chosen;
     }
-    const fallback = this.endpoints.reduce(
+
+    // Every healthy endpoint was already tried for this request. Allow a
+    // second pass rather than giving up on a transient application error.
+    if (healthy.length > 0) {
+      if (this.preferPrimary) return healthy[0] as EndpointState;
+      const fallback = healthy[this.cursor % healthy.length] as EndpointState;
+      this.cursor = (this.cursor + 1) % this.endpoints.length;
+      return fallback;
+    }
+
+    return this.endpoints.reduce(
       (best, endpoint) => (endpoint.openUntil < best.openUntil ? endpoint : best),
       this.endpoints[0] as EndpointState,
     );
-    return fallback;
   }
 
   private async acquireSlot(endpoint: EndpointState): Promise<void> {
