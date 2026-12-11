@@ -1,0 +1,167 @@
+# Audit Log
+
+Verified checkpoints for the ERC-20 Token Security Scanner. Each entry was
+confirmed by a command, not by reading code alone.
+
+## 2026-12-10
+
+### 1. USDC false positives (static analysis)
+
+- Confirmed `reports/usdc.json` showed three false positives: an initializer
+  treated as an unguarded mutator, proxy-only selectors treated as hidden, and
+  rescue/blacklist-pointer functions treated as balance mutation.
+- Fixed in `src/analysis/source.ts`, `src/analysis/contract.ts` and
+  `src/analysis/state.ts`.
+- Check: `npx tsx src/cli.ts scan 0xA0b8…eB48` returned CAUTION, no critical
+  or high findings, and no honeypot.
+
+### 2. Source analyzer correctness
+
+- Found that `@solidity-parser/parser` emits every assignment as
+  `BinaryOperation`, so most state writes were missed. Fixed assignment
+  detection for `=`, `+=`, `-=` and related operators.
+- Found that the assembly scan matched the word "call" inside AST node names,
+  so USDC's `chainid()` assembly was reported as an external call. Replaced it
+  with a Yul call-name scan.
+- Added modifier-based transfer guard detection (`notBlacklisted`,
+  `maxTxAmount`, `tradingOpen`) and access control from modifier bodies.
+- Excluded self-service transfer/burn functions from unguarded-privilege
+  findings.
+- Added `test/unit/source.test.ts` (10 assertions).
+- Check: `npx vitest run test/unit/source.test.ts` passed 10/10.
+
+### 3. Fork simulation false honeypot
+
+- USDC fork scan reported 100/100 DANGEROUS because the sell payout address was
+  a well-known Anvil account with EIP-7702 delegation code on mainnet. The
+  delegated code forwarded the ETH, so the payout delta was zero.
+- Replaced the public Anvil keys with private test-only keys, reset every fork
+  actor to a code-free account, and recomputed dynamic-probe deadlines after
+  time jumps.
+- Verified with `debug_traceTransaction`: the payout now receives the full
+  `24601839403314309` wei.
+- Check: USDC fork scan returned CAUTION 27/100 with buy ok, sell ok, 0.00%
+  tax, and no honeypot finding.
+
+### 4. LP escrow false positive
+
+- PEPE reported `LP_NOT_LOCKED` HIGH even though the token contract holds
+  99.41% of the pair's LP. The LP holder list also showed the same address
+  twice.
+- Merged the duplicate holder rows. Added `LP_HELD_BY_TOKEN_CONTRACT`: INFO
+  when the ABI has no sweep path, HIGH when a rescue/sweep/withdraw/migrate
+  function exists.
+- Added two unit tests in `test/unit/scoring.test.ts`.
+- Check: PEPE fork scan returned LOW_RISK 3/100 grade A, with the escrow
+  finding at INFO and no LP_NOT_LOCKED finding.
+
+### 5. Live benchmarks
+
+- `LIVE_SCAN=1 npx vitest run test/integration/live.test.ts`: 4/4 passed.
+  - USDC fork payout regression: pass, 42.0 s
+  - USDC: pass, 35.4 s
+  - UNI: pass, 28.8 s
+  - PEPE: pass, 11.1 s
+- Full fork runs:
+  - USDC: CAUTION 27/100, FORK, buy ok, sell ok, tax 0.00%
+  - UNI: LOW_RISK 8/100, FORK, buy ok, sell ok, tax 0.00%
+  - PEPE: LOW_RISK 3/100, FORK, buy ok, sell ok, tax 0.00%
+
+### 6. Fork actor hygiene
+
+- The private fork keys are not prefunded by Anvil, so `resetAccounts` now
+  funds them with 10,000 ETH. It also clears forked code and never resets a
+  nonce, because that broke later deployments on a shared test chain.
+- A time-bomb fixture with `arm(2)` was taxed before the baseline sell, because
+  the fork lifecycle spans several blocks. The test now arms after that window.
+- Check: `npx vitest run test/integration/simulation.test.ts` passed 11/11.
+
+### 7. Independent audit fixes
+
+- `README.md` documented `cp .env.example .env`, but no code loaded the file.
+  The CLI now calls `process.loadEnvFile('.env')` with a guarded fallback.
+- A guarded `onlyOwner restoreOwner` and one-time initializers no longer count
+  as live owner-restore paths. A launch flag without a transfer check is no
+  longer a trading gate.
+- `MUTATE_BALANCES` is now built only from functions that write a balance
+  variable, not from every unguarded mutator.
+- A failed router approval, a send error or an unmeasurable payout no longer
+  produces a false `HONEYPOT_CONFIRMED`. Only an included, reverted sell does.
+  When the approval fails the sell is never reached, so the honeypot verdict
+  stays `null` (unknown) and the status is `PARTIAL`.
+- Added an `ApproveBlockToken` fixture that reports success from `approve()`
+  without setting an allowance. Both simulators now prove they report
+  `APPROVE_BLOCKED` and do not claim a honeypot.
+- The fork round-trip loss now uses the cost basis of the sold half, not the
+  full buy notional.
+- Tax findings cite the probe that produced the highest number, not the
+  baseline outputs when the probe is higher.
+- `maxFeeLiteralBps` is used to grade `CHANGE_TAXES`. It is read only from a
+  require comparison, so a 10,000 basis-point denominator is not a bound.
+- The LP escrow finding no longer escalates for an unrelated `withdraw()`.
+- Removed dead scaffolding: `measuredSellTax`, `apiChainName`, the unused
+  `FunctionCallExpression` case, `_deep`, `quiet` and `setAutomine`.
+- Added 13 tests: source precision (3), capability mapping (4), tax evidence,
+  tax bounds, LP withdraw, approval attribution (3), plus a fork round-trip
+  assertion.
+
+### 8. Repository checks
+
+- `npx tsc -p tsconfig.test.json --noEmit`: pass
+- `npx eslint . --max-warnings 0`: pass
+- `npx vitest run`: 96 passed, 4 skipped (live tests are opt-in)
+- `npm run build`: pass; `npm pack --dry-run`: 155 files, 178.9 kB
+- API smoke test: health 200, chains 200, unauthenticated scan 401, invalid
+  body 400.
+- `LIVE_SCAN=1 npx vitest run test/integration/live.test.ts`: 4/4 passed on the
+  final code (USDC 23.5 s, UNI 27.2 s, PEPE 14.9 s, plus the USDC fork payout;
+  the file took 101 s in total).
+- No Anvil or API processes left after the test runs.
+- Removed the USDC scratch report and both temporary fork debug scripts.
+
+### 9. Repository hygiene cleanup
+
+- Created checkpoint commit `9cbee5d` before any deletion.
+- Added a root `.gitignore` for `sensitive/`, `.env*` (with `.env.example`
+  kept), `node_modules/`, `dist/`, `coverage/`, logs and `.DS_Store`.
+- Removed the empty `agents.md` duplicate and the `screenshots/` scratch
+  folder (11 generated PNGs).
+- No real `.env` file existed; `sensitive/` stays empty and ignored.
+- Single source for `ZERO_ADDRESS`/`DEAD_ADDRESS` in `config/constants.ts`;
+  `core/util.ts` re-exports them.
+- One error formatter (`errorMessage`); removed the duplicate
+  `errorToString`.
+- Shared `maxOf`, `truncate`, `emptyLeg`, `emptyHolders` and `hasCode`
+  helpers replace local copies in five modules.
+- Removed dead exports: `MAX_UINT256`, `MULTICALL3_ADDRESS`, `formatEth`,
+  `hexQuantity`, `fromHexQuantity`, `fromHexNumber`, `toBool`,
+  `isDeadAddress`, `randomHex`, `nowIso`, `parseInteger`, `decodeAddressAt`,
+  `decodeCustomString`, `selectorInCode`, `UnsupportedFeatureError`,
+  `isRevertError`, `ATOMIC_HELPER_ABI` and `ATOMIC_HELPER_BYTECODE`.
+- Check: typecheck, lint, 96 tests and build all pass on the cleaned tree.
+
+### 10. Architectural reorganization (pre-Hugging Face)
+
+- Created checkpoint commit `1b4840f` ("wip: pre-reorg checkpoint"). No
+  `.env`, `sensitive/` file or credential is tracked or staged.
+- Utilities are centralized in `src/utils/`: `math.ts`, `address.ts`,
+  `async.ts`, `collections.ts`, `hex.ts`, `http.ts`, `text.ts` and a barrel
+  `index.ts`. The generic ABI/hex decoders moved from `src/evm/abi.ts` to
+  `src/utils/hex.ts`.
+- Flattened small sibling folders: `src/config/{chains,constants}.ts` became
+  `src/config.ts`; `core/` became top-level `errors.ts` and `logger.ts` plus
+  `utils/http.ts`; the single-file `src/rpc/rpc-client.ts` and
+  `src/api/server.ts` became `src/rpc.ts` and `src/api.ts`.
+- `src/` is now at most two levels deep: `analysis/`, `evm/`, `indexers/`,
+  `report/`, `scoring/`, `simulation/`, `utils/` plus top-level modules.
+- Tests moved from `test/` to `tests/`; mock contracts moved from
+  `contracts/mocks/` to `tests/contracts/mocks/`. `foundry.toml` compiles them
+  through `test = "tests/contracts"`. `tsconfig.test.json`, `vitest.config.ts`
+  and the npm test scripts point at `tests/`.
+- `/tests/` is ignored by git: all 23 test files and fixtures stay on disk and
+  pass locally, but none are staged or committed. The package `files` whitelist
+  stays `dist` and `README.md`, so tests and fixtures are not published.
+- `scripts/build-contracts.mjs` now writes `tests/contracts.generated.ts`; the
+  mock artifacts were regenerated with forge from the new path.
+- Check: `npm run build:contracts`, `npm run typecheck`, `npm run lint`,
+  `npm test` (96 passed, 4 skipped) and `npm run build` all pass.

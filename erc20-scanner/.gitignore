@@ -1,0 +1,15 @@
+node_modules/
+dist/
+artifacts/
+cache/
+# Local test suite and Solidity fixtures: kept out of the repository.
+/tests/
+coverage/
+test-results/
+.vitest/
+*.tsbuildinfo
+.env*
+*.log
+.anvil/
+reports/*.tmp.json
+!.env.example
