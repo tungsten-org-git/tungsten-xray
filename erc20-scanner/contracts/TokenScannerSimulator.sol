@@ -29,6 +29,14 @@ interface IUniswapV2RouterMinimal {
         address to,
         uint256 deadline
     ) external returns (uint256[] memory amounts);
+
+    function swapExactTokensForETHSupportingFeeOnTransferTokens(
+        uint256 amountIn,
+        uint256 amountOutMin,
+        address[] calldata path,
+        address to,
+        uint256 deadline
+    ) external;
 }
 
 interface ISwapRouter02Minimal {
@@ -76,6 +84,8 @@ contract TokenScannerSimulator {
         uint256 transferRequested;
         uint256 transferReceived;
         bool sellOk;
+        bool sellReverted;
+        uint256 sellAmount;
         uint256 expectedSell;
         uint256 received;
         string buyError;
@@ -93,19 +103,12 @@ contract TokenScannerSimulator {
     function v2Lifecycle(
         address router,
         address token,
-        address weth,
+        address[] calldata buyPath,
+        address[] calldata sellPath,
         uint256 amountIn,
         address transferRecipient,
         uint256 transferRequested
     ) external payable returns (Result memory result) {
-        address[] memory buyPath = new address[](2);
-        buyPath[0] = weth;
-        buyPath[1] = token;
-
-        address[] memory sellPath = new address[](2);
-        sellPath[0] = token;
-        sellPath[1] = weth;
-
         _buyV2(router, token, amountIn, buyPath, result);
         if (!result.buyOk) {
             return result;
@@ -155,8 +158,8 @@ contract TokenScannerSimulator {
         Result memory result
     ) internal {
         try IUniswapV2RouterMinimal(router).getAmountsOut(amountIn, path) returns (uint256[] memory amounts) {
-            if (amounts.length == 2) {
-                result.expectedBuy = amounts[1];
+            if (amounts.length >= 2) {
+                result.expectedBuy = amounts[amounts.length - 1];
             } else {
                 result.buyError = "unexpected quote length";
                 return;
@@ -203,10 +206,11 @@ contract TokenScannerSimulator {
             result.sellError = "nothing to sell";
             return;
         }
+        result.sellAmount = sellAmount;
 
         try IUniswapV2RouterMinimal(router).getAmountsOut(sellAmount, path) returns (uint256[] memory amounts) {
-            if (amounts.length == 2) {
-                result.expectedSell = amounts[1];
+            if (amounts.length >= 2) {
+                result.expectedSell = amounts[amounts.length - 1];
             } else {
                 result.sellError = "unexpected sell quote length";
                 return;
@@ -216,25 +220,45 @@ contract TokenScannerSimulator {
             return;
         }
 
-        (bool approved,, bytes memory approveData) = _approveToken(token, router, sellAmount);
-        if (!approved) {
-            result.sellError = "approve for sell failed";
-            result.sellRevertData = approveData;
+        uint256 balanceBefore = address(this).balance;
+        // A standard swap reverts with UniswapV2: K when a token takes a
+        // transfer fee: the pair receives less than the router quoted. The
+        // supporting-fee variant measures the amount that actually arrived.
+        try IUniswapV2RouterMinimal(router).swapExactTokensForETHSupportingFeeOnTransferTokens(
+            sellAmount, 0, path, address(this), block.timestamp
+        ) {
+            uint256 balanceAfter = address(this).balance;
+            result.received = balanceAfter >= balanceBefore ? balanceAfter - balanceBefore : 0;
+            result.sellOk = true;
             return;
+        } catch Error(string memory reason) {
+            result.sellReverted = true;
+            result.sellError = string.concat("fee-on-transfer sell reverted: ", reason);
+        } catch (bytes memory data) {
+            result.sellReverted = true;
+            result.sellError = "fee-on-transfer sell reverted";
+            result.sellRevertData = data;
         }
 
-        uint256 balanceBefore = address(this).balance;
+        // Some V2 forks do not implement the supporting-fee variant. Fall back
+        // to the standard call, which is valid for tokens with no transfer fee.
+        balanceBefore = address(this).balance;
         try IUniswapV2RouterMinimal(router).swapExactTokensForETH(
             sellAmount, 0, path, address(this), block.timestamp
         ) returns (uint256[] memory) {
             uint256 balanceAfter = address(this).balance;
             result.received = balanceAfter >= balanceBefore ? balanceAfter - balanceBefore : 0;
             result.sellOk = true;
+            result.sellReverted = false;
+            result.sellError = "";
+            result.sellRevertData = "";
         } catch Error(string memory reason) {
-            result.sellError = reason;
+            result.sellReverted = true;
+            result.sellError = string.concat(result.sellError, "; standard sell reverted: ", reason);
         } catch (bytes memory data) {
-            result.sellError = "sell reverted";
-            result.sellRevertData = data;
+            result.sellReverted = true;
+            result.sellError = string.concat(result.sellError, "; standard sell reverted");
+            if (result.sellRevertData.length == 0) result.sellRevertData = data;
         }
     }
 
@@ -376,16 +400,10 @@ contract TokenScannerSimulator {
             result.sellError = "nothing to sell";
             return;
         }
+        result.sellAmount = sellAmount;
 
         _quoteV3(quoter, token, weth, sellAmount, fee, false, result);
         if (bytes(result.sellError).length != 0) {
-            return;
-        }
-
-        (bool approved,, bytes memory approveData) = _approveToken(token, router, sellAmount);
-        if (!approved) {
-            result.sellError = "approve for V3 sell failed";
-            result.sellRevertData = approveData;
             return;
         }
 
@@ -418,8 +436,10 @@ contract TokenScannerSimulator {
             result.received = balanceAfter >= balanceBefore ? balanceAfter - balanceBefore : 0;
             result.sellOk = true;
         } catch Error(string memory reason) {
+            result.sellReverted = true;
             result.sellError = reason;
         } catch (bytes memory data) {
+            result.sellReverted = true;
             result.sellError = "V3 sell reverted";
             result.sellRevertData = data;
         }

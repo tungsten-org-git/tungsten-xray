@@ -115,7 +115,7 @@ export function renderReport(report: ScanReport, options: RenderOptions = {}): s
     lines.push(`  ${paint.dim('Holder data is unavailable.')}`);
   } else {
     lines.push(
-      `  Top 10 ${formatPercent(report.holders.concentration.top10PercentOfCirculating)} of circulating   owner ${formatPercent(report.holders.concentration.ownerPercentOfCirculating)}   burned ${formatPercent(report.holders.concentration.burnedPercentOfTotal)} of total`,
+      `  Top 10 ${formatPercent(report.holders.concentration.top10ExcludingPoolsAndBurnsPercent)} of circulating (pools and burns excluded)   owner ${formatPercent(report.holders.concentration.ownerPercentOfCirculating)}   burned ${formatPercent(report.holders.concentration.burnedPercentOfTotal)} of total`,
     );
     for (const holder of report.holders.holders.slice(0, 5)) {
       lines.push(

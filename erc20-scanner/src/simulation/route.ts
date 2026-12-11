@@ -41,6 +41,19 @@ const V2_ROUTER_ABI: Abi = [
     ],
     outputs: [{ name: 'amounts', type: 'uint256[]' }],
   },
+  {
+    type: 'function',
+    name: 'swapExactTokensForETHSupportingFeeOnTransferTokens',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'amountIn', type: 'uint256' },
+      { name: 'amountOutMin', type: 'uint256' },
+      { name: 'path', type: 'address[]' },
+      { name: 'to', type: 'address' },
+      { name: 'deadline', type: 'uint256' },
+    ],
+    outputs: [],
+  },
 ];
 
 const QUOTE_SELECTOR = toFunctionSelector(
@@ -183,7 +196,11 @@ export async function getV2AmountsOut(
 }
 
 export function encodeV2Call(
-  functionName: 'getAmountsOut' | 'swapExactETHForTokens' | 'swapExactTokensForETH',
+  functionName:
+    | 'getAmountsOut'
+    | 'swapExactETHForTokens'
+    | 'swapExactTokensForETH'
+    | 'swapExactTokensForETHSupportingFeeOnTransferTokens',
   args: readonly unknown[],
 ): Hex {
   const item = V2_ROUTER_ABI.find(

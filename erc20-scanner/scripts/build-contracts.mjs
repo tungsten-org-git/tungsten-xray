@@ -77,6 +77,7 @@ function main() {
     SafeToken: 'SafeToken',
     ApproveBlockToken: 'ApproveBlockToken',
     HoneypotToken: 'HoneypotToken',
+    FeeOnTransferToken: 'FeeOnTransferToken',
     DynamicTaxToken: 'DynamicTaxToken',
     FakeRenounceToken: 'FakeRenounceToken',
     CooldownToken: 'CooldownToken',

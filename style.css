@@ -39,6 +39,7 @@ button {
   transition: all 0.15s;
 }
 button:hover { border-color: var(--accent); color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 600; }
 button.primary:hover { opacity: 0.9; color: #0f172a; }
 button.copy-btn { padding: 4px 10px; font-size: 0.75rem; }
@@ -131,6 +132,13 @@ footer a { color: var(--accent); text-decoration: none; }
 .error-text { color: #fda4af; }
 .fetched-copy { float: right; padding: 2px 8px; font-size: 0.75rem; }
 .fetched-hex { user-select: all; }
+.address-cell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; vertical-align: middle; }
+.address-cell .accent-link { min-width: 0; overflow-wrap: anywhere; }
+.copy-btn { flex: 0 0 auto; font-family: ui-sans-serif, system-ui, sans-serif; white-space: nowrap; }
+.copy-btn.copied { border-color: #34d399; color: #6ee7b7; background: rgba(52, 211, 153, 0.12); }
+.report-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.report-actions .muted-note { margin: 0 auto 0 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(16px); background: #0b1220; color: var(--text); border: 1px solid var(--accent); padding: 10px 16px; border-radius: 8px; font-size: 0.85rem; line-height: 1.4; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 50; max-width: min(620px, 92vw); }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 #toast .toast-line { display: block; }
@@ -301,4 +309,6 @@ button:disabled { opacity: 0.55; cursor: wait; }
   .holder-table th:nth-child(5), .holder-table td:nth-child(5) { display: none; }
   .holder-table td:nth-child(2) { min-width: 0; }
   .holder-mobile-note { display: block; }
+  .report-actions .muted-note { width: 100%; }
+  .address-cell { gap: 4px; }
 }

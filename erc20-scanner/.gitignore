@@ -2,8 +2,6 @@ node_modules/
 dist/
 artifacts/
 cache/
-# Local test suite and Solidity fixtures: kept out of the repository.
-/tests/
 coverage/
 test-results/
 .vitest/

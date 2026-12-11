@@ -135,7 +135,7 @@ function buildSummary(
 
   if (facts.holders.coverage !== 'unavailable') {
     lines.push(
-      `Top 10 wallets hold ${formatPercent(facts.holders.concentration.top10PercentOfCirculating)} of circulating supply; the owner holds ${formatPercent(facts.holders.concentration.ownerPercentOfCirculating)}.`,
+      `Top 10 holders, excluding pools and burn addresses, hold ${formatPercent(facts.holders.concentration.top10ExcludingPoolsAndBurnsPercent)} of circulating supply; the owner holds ${formatPercent(facts.holders.concentration.ownerPercentOfCirculating)}.`,
     );
   }
 

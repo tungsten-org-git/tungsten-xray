@@ -85,6 +85,20 @@ payout address, a same-block repeat sell, a size ladder and optional block and
 timestamp probes. The atomic path runs the same lifecycle atomically so a
 failed leg cannot leave partial state.
 
+Both paths sell through the router's
+`swapExactTokensForETHSupportingFeeOnTransferTokens` selector first. This is the
+variant that accepts a token which takes a sell tax; the standard swap is only a
+fallback for routers that do not expose the supporting-fee entry point. The
+selected V2 quote path is passed through unchanged, so WETH, USDC and USDT pairs
+are all measured against their real pool, and trade sizes use the token's raw
+decimals (6, 8, 9 and 18 are covered by regression fixtures).
+
+Only a V2 sell revert can confirm a honeypot. A non-zero tax, a small output
+difference or a V3 sell failure is not enough. V3 has no fee-on-transfer swap
+variant, so a failed V3 sell is reported as unproven rather than as a honeypot.
+A failed buy, a failed approval, a missing receipt or a send error also leaves
+the verdict unproven (null), because the sell never ran on-chain.
+
 ## HTTP API
 
 ```bash
@@ -239,6 +253,9 @@ not contain mainnet addresses.
   available.
 - Fork simulation uses signed transactions on a throwaway fork; it does not
   send anything to mainnet.
+- A rebasing or reflection token can change balances between the buy and sell
+  legs. The measured tax then includes that balance change; the scanner does
+  not call such a token a honeypot unless the V2 sell itself reverts.
 - The report is automated evidence, not financial advice.
 
 ## License

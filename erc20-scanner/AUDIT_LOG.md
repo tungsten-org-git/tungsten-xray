@@ -252,3 +252,63 @@ confirmed by a command, not by reading code alone.
     final three-token benchmark.
 - Checks: `npm run typecheck`, `npm test` (96 passed, 4 skipped) and
   `npm run build:web` pass.
+
+### 14. FLOKI false honeypot, copy UX and module split
+
+- Root cause: the atomic and fork sell steps used the standard
+  `swapExactTokensForETH` selector. A fee-on-transfer token takes its sell tax
+  inside the transfer, so the router's K check failed with `UniswapV2: K` even
+  though the token was sellable. FLOKI was the reproducing case, not a
+  hardcoded exception.
+- Fix: the Solidity simulator and both TypeScript sell paths now use
+  `swapExactTokensForETHSupportingFeeOnTransferTokens` with a standard-swap
+  fallback only when the supporting-fee selector is unavailable. V2 quote paths
+  are passed into the atomic helper so stablecoin and WETH routes stay separate.
+  A honeypot is confirmed only on a V2 sell revert; V3 sell failures are
+  unproven because V3 has no fee-on-transfer variant.
+- Regression coverage: 6-, 8- and 9-decimal taxed fixtures on both the atomic
+  and fork paths, a router that performs the K check, a three-hop USDC route,
+  stablecoin path encoding, tax-is-not-a-honeypot scoring, and FLOKI in the
+  opt-in live benchmarks.
+- FLOKI before: atomic buy succeeded, sell reverted with `UniswapV2: K`,
+  honeypot true, score 98/F. FLOKI after: 0.30% buy tax, 0.30% sell tax, sell
+  succeeded, honeypot false.
+- Copy UX: every token, creator/owner, implementation, pool and top-10 holder
+  address has a copy button; the report has Copy summary and Copy JSON buttons.
+  Feedback changes the button label to `Copied!` and announces the result in a
+  live region. Copy labels include a shortened address so repeated holder
+  buttons are distinguishable to screen readers.
+- Refactor: split `src/scanner-view.js` into formatting, clipboard, report
+  rendering and scan orchestration modules; split `src/simulation/deep.ts` into
+  lifecycle, trade and probe modules; split the 972-line
+  `src/scoring/rules.ts` into one policy module per category under
+  `src/scoring/findings/` with a 28-line orchestrator. Removed duplicate
+  approvals and the same-block cooldown probe that duplicated the atomic
+  lifecycle.
+- Independent audit follow-up:
+  - One shared `classifyHoneypot` now serves both simulations. A failed fork
+    buy no longer sets `honeypot:false`; the sell was never attempted, so the
+    verdict stays `null`. A V3 sell failure is also `null`.
+  - The fork sell falls back to the standard swap only after the supporting-fee
+    transaction was included and reverted. A send or receipt error stays
+    unproven instead of becoming a false honeypot.
+  - Atomic dynamic probes set `canSell:null` when the buy failed, so a later
+    failed buy cannot raise a `TAX_TIME_BOMB` finding.
+  - The report and plain-English summary use
+    `top10ExcludingPoolsAndBurnsPercent`. The earlier live FLOKI report showed
+    an impossible 124.78% because burn addresses were in the numerator. The
+    owner row now says “of total supply”, which matches `ownerTokenPercent`.
+  - Split the atomic quote and limit probes into `src/simulation/atomic-probes.ts`
+    (`atomic.ts` is now 361 lines), removed the duplicate `FindingInputs` type,
+    and simplified `roundTripLossBps`.
+  - Added tests for a failed-buy `null` verdict, an unproven dynamic probe, the
+    fork 6/8/9-decimal matrix, and the concentration summary.
+- Checks: `npm run typecheck`, `npm run lint`, `npm test` (110 passed, 5
+  live-only skipped) and `npm run build:web` pass. The tests are tracked again
+  (24 files, 436 kB) so the regressions ship with the source.
+- Live browser scans after the final rebuild (signed preview, PublicNode):
+  FLOKI 5.8 s, 0.30% buy, 0.30% sell, honeypot No, top-10 concentration 41.53%;
+  PEPE 5.4 s, 0.00% tax, honeypot No, 37.04%; USDC 0.00% tax, honeypot No.
+  Copy buttons showed `Copied!`, set the live region to
+  `Copied to clipboard.`, and the report offered 17–19 copy controls depending
+  on the token data.

@@ -1,19 +1,14 @@
-import { decodeFunctionResult, encodeFunctionData, formatEther, toHex } from 'viem';
+import { decodeFunctionResult, encodeFunctionData, toHex } from 'viem';
 import type { Address, Hex } from 'viem';
 import type { ChainConfig } from '../config.js';
-import { RevertError, decodeRevertData, errorMessage } from '../errors.js';
+import { decodeRevertData, errorMessage } from '../errors.js';
 import { randomAddress, taxBps } from '../utils/index.js';
 import type { JsonRpcClient, StateOverride } from '../rpc.js';
 import type { DynamicTaxProbe, LiquidityFacts, SimulationFacts, TradeLegFacts } from '../types.js';
+import { expectedBuyAmount, probeLimits } from './atomic-probes.js';
+import { classifyHoneypot } from './honeypot.js';
 import { tokenScannerSimulator } from './helper-artifact.generated.js';
-import {
-  chooseSimulationRoute,
-  encodeV2Call,
-  encodeV3Swap,
-  getV2AmountsOut,
-  quoteV3,
-  type SimulationRoute,
-} from './route.js';
+import { chooseSimulationRoute, type SimulationRoute } from './route.js';
 import {
   buildLeg,
   combineErrors,
@@ -24,8 +19,12 @@ import {
 } from './common.js';
 
 /** Disposable address for the injected helper. It has no code and no balance on mainnet. */
-export const ATOMIC_HELPER_ADDRESS: Address = '0x000000000000000000000000000000000000c0de';
+const ATOMIC_HELPER_ADDRESS: Address = '0x000000000000000000000000000000000000c0de';
 const HELPER_BALANCE = 100n * 10n ** 18n;
+
+export function atomicStatus(canBuy: boolean, canSell: boolean): 'COMPLETED' | 'PARTIAL' {
+  return canBuy && canSell ? 'COMPLETED' : 'PARTIAL';
+}
 
 export interface AtomicSimulationInputs {
   rpc: JsonRpcClient;
@@ -48,6 +47,8 @@ interface SimulatorResult {
   transferRequested: bigint;
   transferReceived: bigint;
   sellOk: boolean;
+  sellReverted: boolean;
+  sellAmount: bigint;
   expectedSell: bigint;
   received: bigint;
   buyError: string;
@@ -99,6 +100,11 @@ export async function runAtomicSimulation(inputs: AtomicSimulationInputs): Promi
   facts.poolVersion = route.version;
   facts.quoteSymbol = route.quoteSymbol;
   facts.buyAmountEth = route.amountInEth;
+  if (route.version === 'v3') {
+    facts.limitations.push(
+      'V3 swaps have no fee-on-transfer router variant, so a V3 sell failure can be a routing limitation rather than a honeypot.',
+    );
+  }
 
   let baseline: LifecycleOutcome;
   try {
@@ -115,14 +121,25 @@ export async function runAtomicSimulation(inputs: AtomicSimulationInputs): Promi
   facts.sell = baseline.sell;
   facts.canBuy = baseline.canBuy;
   facts.canSell = baseline.canSell;
-  // A token that rejects the router approval cannot be sold through a DEX, but
-  // that is an approval block, not proof that the sell path itself is closed.
-  // Leave the honeypot verdict null when the sell was never reached.
-  const approvalOk = baseline.result.approveOk;
-  facts.honeypot = approvalOk ? baseline.canBuy && !baseline.canSell : null;
-  facts.status = baseline.canBuy && (baseline.canSell || approvalOk) ? 'COMPLETED' : 'PARTIAL';
+  // Only a V2 sell that actually reverted proves a honeypot. A failed approval,
+  // a bad quote or a failed balance read leaves the sell unproven, not closed.
+  // V3 also fails this test because it has no fee-on-transfer swap variant.
+  facts.honeypot = classifyHoneypot(
+    route.version,
+    baseline.canBuy,
+    baseline.canSell,
+    baseline.result.sellReverted,
+  );
+  // A simulation is complete only when both trade legs succeeded. Approval
+  // success alone does not prove that the sell path works.
+  facts.status = atomicStatus(baseline.canBuy, baseline.canSell);
   facts.roundTripLossBps = baseline.roundTripBps;
   facts.errors.push(...collectErrors(baseline));
+  if (baseline.sellTaxBps !== null && baseline.sellTaxBps > 0) {
+    facts.limitations.push(
+      'The sell tax was measured with the fee-on-transfer-aware V2 swap. A positive tax is not proof of a honeypot.',
+    );
+  }
 
   if (inputs.deepProbes) {
     const probes = await runDynamicProbes(inputs, route, baseline);
@@ -139,20 +156,15 @@ export async function runAtomicSimulation(inputs: AtomicSimulationInputs): Promi
     probes: limitProbes,
   };
 
-  const cooldownProbe = await probeSameBlockRepeat(inputs, route);
-  if (cooldownProbe !== null) {
-    facts.cooldown = {
-      probed: true,
-      detected: cooldownProbe.detected,
-      reasons: cooldownProbe.reasons,
-    };
-  } else {
-    facts.cooldown = {
-      probed: false,
-      detected: false,
-      reasons: ['Atomic mode could not build a repeat-sell probe for this route.'],
-    };
-  }
+  // A single eth_call cannot persist a first sell into a second call. Report
+  // the limitation instead of spending a buy probe that cannot prove anything.
+  facts.cooldown = {
+    probed: false,
+    detected: false,
+    reasons: [
+      'Atomic mode cannot persist a first sell into a second call, so same-block cooldown traps are not proven here.',
+    ],
+  };
 
   return facts;
 }
@@ -181,7 +193,9 @@ async function runDynamicProbes(
         timestamp: inputs.blockTimestamp + probe.offsetSeconds,
         buyTaxBps: outcome.buyTaxBps,
         sellTaxBps: outcome.sellTaxBps,
-        canSell: outcome.canSell,
+        // A failed buy means the sell was never reached. Keep it unknown so a
+        // later probe cannot report a sell-block time bomb that was not proven.
+        canSell: outcome.canBuy ? outcome.canSell : null,
         error: outcome.result.sellError || outcome.result.buyError || null,
       });
     } catch (error) {
@@ -239,7 +253,8 @@ async function runLifecycle(
           args: [
             route.router,
             route.token,
-            route.weth,
+            route.buyPath,
+            route.sellPath,
             route.amountInWei,
             randomAddress(),
             transferProbe,
@@ -297,11 +312,10 @@ async function runLifecycle(
       decoded.transferRevertData !== '0x' ? decodeRevertData(decoded.transferRevertData) : null,
     ),
   });
-  const sellAmount = decoded.bought > decoded.transferReceived ? decoded.bought - decoded.transferReceived : 0n;
   const sell = buildLeg({
     attempted: decoded.buyOk,
     ok: decoded.sellOk,
-    amountIn: decoded.buyOk ? sellAmount : null,
+    amountIn: decoded.sellAmount > 0n ? decoded.sellAmount : null,
     expectedOut: decoded.expectedSell > 0n ? decoded.expectedSell : null,
     actualOut: decoded.sellOk ? decoded.received : null,
     error: combineErrors(
@@ -334,115 +348,6 @@ async function runLifecycle(
     sellTaxBps: sellTax,
     buyTaxBps: buyTax,
     roundTripBps: decoded.sellOk ? roundTripLossBps(route.amountInWei, decoded.received) : null,
-  };
-}
-
-async function expectedBuyAmount(
-  inputs: AtomicSimulationInputs,
-  route: SimulationRoute,
-  offsetBlocks: number,
-): Promise<bigint | null> {
-  try {
-    if (route.version === 'v2') {
-      const amounts = await getV2AmountsOut(
-        inputs.rpc,
-        route.router,
-        route.amountInWei,
-        route.buyPath,
-        inputs.blockNumber + offsetBlocks,
-      );
-      return amounts[amounts.length - 1] ?? null;
-    }
-    return route.quoter
-      ? await quoteV3(
-          inputs.rpc,
-          route.quoter,
-          route.weth,
-          route.token,
-          route.amountInWei,
-          route.feeTier ?? 0,
-          inputs.blockNumber + offsetBlocks,
-        )
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-interface LimitProbeOutcome {
-  buyAmountEth: string;
-  ok: boolean;
-  reason: string | null;
-}
-
-async function probeLimits(
-  inputs: AtomicSimulationInputs,
-  route: SimulationRoute,
-): Promise<LimitProbeOutcome[]> {
-  const amounts = [
-    route.amountInWei / 10n > 0n ? route.amountInWei / 10n : 1n,
-    route.amountInWei,
-    route.amountInWei * 5n,
-  ];
-  const buyer = randomAddress();
-  const stateOverride: StateOverride = { [buyer]: { balance: toHex(HELPER_BALANCE) } };
-  const probes: LimitProbeOutcome[] = [];
-  for (const amount of amounts) {
-    const data =
-      route.version === 'v2'
-        ? encodeV2Call('swapExactETHForTokens', [0n, route.buyPath, buyer, BigInt(inputs.blockTimestamp + 3600)])
-        : encodeV3Swap(route.weth, route.token, route.feeTier ?? 0, buyer, amount);
-    try {
-      await inputs.rpc.call(
-        { from: buyer, to: route.router, data, value: toHex(amount) },
-        inputs.blockNumber,
-        stateOverride,
-      );
-      probes.push({ buyAmountEth: formatEther(amount), ok: true, reason: null });
-    } catch (error) {
-      const reason = error instanceof RevertError ? error.reason : errorMessage(error);
-      probes.push({
-        buyAmountEth: formatEther(amount),
-        ok: false,
-        reason: reason.slice(0, 240),
-      });
-    }
-  }
-  return probes;
-}
-
-/**
- * A same-block repeat sell needs durable state, which a single `eth_call`
- * cannot provide. The probe instead repeats the sell with an identical
- * `eth_call` payload and reports what the engine can and cannot prove.
- */
-async function probeSameBlockRepeat(
-  inputs: AtomicSimulationInputs,
-  route: SimulationRoute,
-): Promise<{ detected: boolean; reasons: string[] } | null> {
-  if (route.version !== 'v2') return null;
-  const buyer = randomAddress();
-  const stateOverride: StateOverride = { [buyer]: { balance: toHex(HELPER_BALANCE) } };
-  const buyData = encodeV2Call('swapExactETHForTokens', [
-    0n,
-    route.buyPath,
-    buyer,
-    BigInt(inputs.blockTimestamp + 3600),
-  ]);
-  try {
-    await inputs.rpc.call(
-      { from: buyer, to: route.router, data: buyData, value: toHex(route.amountInWei) },
-      inputs.blockNumber,
-      stateOverride,
-    );
-  } catch {
-    return null;
-  }
-  return {
-    detected: false,
-    reasons: [
-      'Atomic mode cannot persist a first sell into a second call, so same-block cooldown traps are not proven here.',
-    ],
   };
 }
 

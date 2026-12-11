@@ -145,7 +145,7 @@ export function summarizeLimits(probes: LimitProbe[], reasons: string[]): {
 
 export function roundTripLossBps(amountIn: bigint, received: bigint): number | null {
   if (amountIn <= 0n) return null;
-  return bps(amountIn, amountIn) - bps(received, amountIn) < 0 ? 0 : bps(amountIn - (received > amountIn ? amountIn : received), amountIn);
+  return received >= amountIn ? 0 : bps(amountIn - received, amountIn);
 }
 
 export function combineErrors(...values: Array<string | null | undefined>): string | null {

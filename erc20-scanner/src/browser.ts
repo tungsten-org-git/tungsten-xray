@@ -181,6 +181,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     progress('Reading source, privileges, liquidity and holders in parallel…');
 
     const contractStarted = Date.now();
+    const creatorPromise = withTimeout(blockscout.getAddress(address), 1_500).catch(() => null);
     const contractPromise = analyzeContract({
       rpc,
       chain,
@@ -242,6 +243,13 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
 
     const contractResult = await contractPromise;
     const contract = contractResult.facts;
+    const creatorInfo = await creatorPromise;
+    if (!contract.creation.deployer && creatorInfo?.creator_address_hash) {
+      contract.creation.deployer = creatorInfo.creator_address_hash;
+      contract.creation.notes.push(
+        'Creator came from Blockscout address metadata; deployer history and token age were skipped in browser mode.',
+      );
+    }
     const state = contractResult.state;
 
     progress('Reading the top holders…');
@@ -284,7 +292,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     const score = scoreFindings(findings, facts);
     const limitations = [
       'Browser scan: trades use a single eth_call with state overrides, not an Anvil fork with signed transactions.',
-      'Creation, deployer and token-age analysis were skipped in this browser scan.',
+      'Deployer history and token-age analysis were skipped in this browser scan; the creator address, when available, comes from Blockscout metadata.',
       'Top holder addresses come from Routescan; every balance is re-read from the token contract at the pinned block.',
     ];
     if (!deepProbes) limitations.push('Deep block- and time-based tax probes were not run in this scan.');
