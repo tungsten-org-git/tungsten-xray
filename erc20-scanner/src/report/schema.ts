@@ -7,7 +7,7 @@ const NON_NEGATIVE = z.number().min(0);
 
 const Severity = z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'INFO']);
 const Confidence = z.enum(['HIGH', 'MEDIUM', 'LOW']);
-const Verdict = z.enum(['SAFE', 'DANGEROUS', 'HIGH_RISK', 'CAUTION', 'LOW_RISK', 'UNKNOWN']);
+const Verdict = z.enum(['SAFE', 'CAUTION', 'DANGER', 'UNKNOWN']);
 const Grade = z.enum(['A', 'B', 'C', 'D', 'F', '?']);
 const RiskArea = z.enum(['TRADING', 'CENTRALIZATION', 'QUALITY']);
 const CentralizationLevel = z.enum(['MINIMAL', 'LOW', 'MODERATE', 'ELEVATED', 'HIGH']);

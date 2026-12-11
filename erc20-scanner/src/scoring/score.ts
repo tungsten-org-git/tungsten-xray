@@ -166,6 +166,18 @@ function applyTradingCaps(score: number, findings: Finding[]): number {
   if (has('BUY_TAX') && (severity('BUY_TAX') === 'CRITICAL' || severity('BUY_TAX') === 'HIGH')) {
     out = Math.max(out, 70);
   }
+  if (has('TRANSFER_TAX')) {
+    out = Math.max(
+      out,
+      severity('TRANSFER_TAX') === 'CRITICAL'
+        ? 90
+        : severity('TRANSFER_TAX') === 'HIGH'
+          ? 70
+          : severity('TRANSFER_TAX') === 'MEDIUM'
+            ? 45
+            : 10,
+    );
+  }
   if (has('LP_NOT_LOCKED')) out = Math.max(out, severity('LP_NOT_LOCKED') === 'HIGH' ? 45 : 30);
   if (has('HOLDER_CONCENTRATION') || has('OWNER_HOLDS_SUPPLY')) {
     out = Math.max(out, severity('HOLDER_CONCENTRATION') === 'HIGH' || severity('OWNER_HOLDS_SUPPLY') === 'HIGH' ? 45 : 30);
@@ -177,22 +189,19 @@ function applyTradingCaps(score: number, findings: Finding[]): number {
 }
 
 function verdictFor(score: number, facts: ScannerFacts, blueChipSafe: boolean): Verdict {
-  if (score >= 75) return 'DANGEROUS';
-  if (score >= 50) return 'HIGH_RISK';
-  if (score >= 25) return 'CAUTION';
-  if (score >= 10) return 'LOW_RISK';
+  if (score >= 50) return 'DANGER';
+  if (score >= 10) return 'CAUTION';
   if (blueChipSafe) return 'SAFE';
   // A clean score without a completed simulation is not proof of safety.
-  return facts.simulation.status === 'COMPLETED' ? 'SAFE' : 'LOW_RISK';
+  return facts.simulation.status === 'COMPLETED' ? 'SAFE' : 'CAUTION';
 }
 
 function gradeFor(score: number, verdict: Verdict): ReportGrade {
-  if (verdict === 'DANGEROUS') return 'F';
   if (score >= 75) return 'F';
   if (score >= 50) return 'D';
   if (score >= 25) return 'C';
   if (score >= 10) return 'B';
-  return 'A';
+  return verdict === 'SAFE' ? 'A' : 'B';
 }
 
 function reportConfidence(facts: ScannerFacts): Confidence {
@@ -233,6 +242,7 @@ function hasBlueChipAnomaly(facts: ScannerFacts): boolean {
   const buyTax = maxNullable([simulation.buy.taxBps, simulation.dynamicTax.maxBuyTaxBps]);
   const sellTax = maxNullable([simulation.sell.taxBps, simulation.dynamicTax.maxSellTaxBps]);
   if ((buyTax ?? 0) >= 500 || (sellTax ?? 0) >= 500) return true;
+  if ((simulation.transfer.taxBps ?? 0) >= 500) return true;
   if (!facts.liquidity.primary) return true;
   if ((facts.liquidity.totalLiquidityUsd ?? 0) < 100_000) return true;
   return false;

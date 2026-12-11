@@ -187,9 +187,9 @@ function parseLogLevel(value: string): LogLevel {
 
 function failOnExitCode(report: ScanReport, failOn: string): number {
   if (failOn === 'none') return 0;
-  if (failOn === 'critical') return report.verdict === 'DANGEROUS' ? 2 : 0;
-  if (failOn === 'high') return report.verdict === 'DANGEROUS' || report.verdict === 'HIGH_RISK' ? 2 : 0;
-  return ['DANGEROUS', 'HIGH_RISK', 'CAUTION'].includes(report.verdict) ? 2 : 0;
+  if (failOn === 'critical') return report.riskScore >= 75 ? 2 : 0;
+  if (failOn === 'high') return report.riskScore >= 50 ? 2 : 0;
+  return ['DANGER', 'CAUTION'].includes(report.verdict) ? 2 : 0;
 }
 
 async function main(): Promise<void> {

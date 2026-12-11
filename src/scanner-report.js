@@ -29,12 +29,6 @@ const CAPABILITY_LABELS = {
   SELFDESTRUCT: 'Selfdestruct'
 };
 
-const CAPABILITY_ORDER = [
-  'MINT', 'PAUSE_TRADING', 'BLACKLIST', 'CHANGE_TAXES', 'CHANGE_LIMITS',
-  'TOGGLE_TRADING', 'MUTATE_BALANCES', 'RESTORE_OWNER', 'UPGRADE',
-  'EXTERNAL_CALL', 'SELFDESTRUCT'
-];
-
 const HOLDER_KIND_LABELS = {
   EOA: 'Wallet',
   CONTRACT: 'Contract',
@@ -69,9 +63,9 @@ const MATURITY_TONE = {
 
 function verdictTone(verdict) {
   const value = String(verdict || '').toUpperCase();
-  if (value === 'SAFE' || value === 'LOW_RISK') return 'good';
+  if (value === 'SAFE') return 'good';
   if (value === 'CAUTION') return 'warn';
-  if (value === 'HIGH_RISK' || value === 'DANGEROUS') return 'bad';
+  if (value === 'DANGER') return 'bad';
   return 'neutral';
 }
 

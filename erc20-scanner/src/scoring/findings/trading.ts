@@ -129,6 +129,29 @@ export function addTradingFindings(
     }
   }
 
+  const transferTax = simulation.transfer.taxBps;
+  if (transferTax !== null) {
+    const severity = transferTaxSeverity(transferTax);
+    if (severity) {
+      add({
+        id: 'TRANSFER_TAX',
+        category: 'TRADING_TAX',
+        severity,
+        confidence: simulationConfidence,
+        title: `Transfer tax measured at ${(transferTax / 100).toFixed(2)}%`,
+        description:
+          'A plain wallet-to-wallet transfer delivered fewer tokens than were sent. This tax applies whenever the token moves outside a DEX trade, so it can trap value in ordinary transfers.',
+        evidence: [
+          `Expected transfer output: ${simulation.transfer.expectedOut ?? 'unknown'}`,
+          `Actual transfer output: ${simulation.transfer.actualOut ?? 'unknown'}`,
+          `Measured transfer tax: ${(transferTax / 100).toFixed(2)}%`,
+        ],
+        recommendation:
+          'Check whether the transfer tax is bounded in the code and whether the owner can raise it.',
+      });
+    }
+  }
+
   if (simulation.limits.maxTransactionDetected) {
     add({
       id: 'MAX_TRANSACTION_LIMIT',
@@ -185,6 +208,14 @@ export function addTradingFindings(
   }
 
 }
+function transferTaxSeverity(bps: number): Finding['severity'] | null {
+  if (bps >= 5000) return 'CRITICAL';
+  if (bps >= 2000) return 'HIGH';
+  if (bps >= 1000) return 'MEDIUM';
+  if (bps >= 500) return 'INFO';
+  return null;
+}
+
 function taxSeverity(bps: number, side: 'buy' | 'sell'): Finding['severity'] | null {
   if (side === 'sell') {
     if (bps >= 5000) return 'CRITICAL';

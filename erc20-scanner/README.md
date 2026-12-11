@@ -152,7 +152,7 @@ set `SCANNER_API_KEY` or pass `--api-key`.
   "schemaVersion": "1.0",
   "chainId": 1,
   "blockNumber": 26602573,
-  "verdict": "SAFE",             // SAFE | LOW_RISK | CAUTION | HIGH_RISK | DANGEROUS | UNKNOWN
+  "verdict": "SAFE",             // SAFE | CAUTION | DANGER | UNKNOWN
   "riskScore": 1,                // trading-safety score, 0..100
   "grade": "A",
   "confidence": "HIGH",
@@ -189,6 +189,9 @@ honeypot behaviour, buy/sell/transfer tax, hidden tax changes, transfer locks
 and cooldowns, fake renouncements, and thin or unlocked liquidity. Proven
 behaviour applies hard caps: confirmed honeypot 98, tax time-bomb 95, public
 trading mutator 88, implementation self-destruct 90, missing liquidity 70.
+The primary verdict is one of `SAFE`, `CAUTION` or `DANGER` (or `UNKNOWN`),
+with the 0-100 score and A-F grade. A measured transfer tax is a primary
+hazard: 5% is INFO, 10% is MEDIUM, 20% is HIGH, and 50% or more is CRITICAL.
 
 Standard issuer capabilities (`MINT`, `BLACKLIST`, `PAUSE_TRADING`, `UPGRADE`,
 `EXTERNAL_CALL`) are `CENTRALIZATION` findings. They appear in a dedicated

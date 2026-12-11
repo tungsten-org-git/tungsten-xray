@@ -4,7 +4,7 @@ export type { Address, Hex };
 
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
 export type Confidence = 'HIGH' | 'MEDIUM' | 'LOW';
-export type Verdict = 'SAFE' | 'DANGEROUS' | 'HIGH_RISK' | 'CAUTION' | 'LOW_RISK' | 'UNKNOWN';
+export type Verdict = 'SAFE' | 'CAUTION' | 'DANGER' | 'UNKNOWN';
 export type ReportGrade = 'A' | 'B' | 'C' | 'D' | 'F' | '?';
 export type RiskArea = 'TRADING' | 'CENTRALIZATION' | 'QUALITY';
 export type CentralizationLevel = 'MINIMAL' | 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';

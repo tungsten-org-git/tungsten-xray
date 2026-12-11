@@ -40,6 +40,16 @@ confirmed by a command, not by reading code alone.
   `src/simulation/atomic-probes.ts` to quote `route.buyRoutes` for Aerodrome.
   Local AERO now measures a 0.00% buy tax, 0.00% sell tax and 0.00% transfer
   tax, with all three legs successful.
+- Independent audit found that the transfer tax was measured but never turned
+  into a finding or a hard cap, so a 10% transfer tax still showed SAFE / A.
+  Added `TRANSFER_TAX` to the `TRADING` axis with thresholds (5% INFO, 10%
+  MEDIUM, 20% HIGH, 50% CRITICAL), hard floors (10/45/70/90), and a blue-chip
+  anomaly at 5% or more.
+- The primary verdict is now the requested three-state `SAFE`, `CAUTION` or
+  `DANGER` (plus `UNKNOWN`), with the 0-100 score and A-F grade retained. Added
+  regressions for a clean fake USDC clone, a 10% transfer tax on a clean token,
+  and a 10% transfer tax on canonical USDC. Checks: `npm run typecheck`,
+  `npm run lint`, `npm test` (126 passed, 5 skipped), `npm run build:web`.
 
 ## 2026-12-10
 

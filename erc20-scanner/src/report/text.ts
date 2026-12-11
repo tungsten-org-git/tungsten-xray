@@ -27,15 +27,13 @@ export function renderReport(report: ScanReport, options: RenderOptions = {}): s
   lines.push('');
 
   const verdictColor =
-    report.verdict === 'DANGEROUS'
+    report.verdict === 'DANGER'
       ? paint.red
-      : report.verdict === 'HIGH_RISK'
-        ? paint.red
-        : report.verdict === 'CAUTION'
-          ? paint.yellow
-          : report.verdict === 'LOW_RISK' || report.verdict === 'SAFE'
-            ? paint.green
-            : paint.dim;
+      : report.verdict === 'CAUTION'
+        ? paint.yellow
+        : report.verdict === 'SAFE'
+          ? paint.green
+          : paint.dim;
   lines.push(
     `Trading   ${verdictColor(paint.bold(report.verdict))}   Score ${report.riskScore}/100   Grade ${report.grade}   Confidence ${report.confidence}`,
   );
