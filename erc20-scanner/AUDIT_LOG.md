@@ -3,6 +3,34 @@
 Verified checkpoints for the ERC-20 Token Security Scanner. Each entry was
 confirmed by a command, not by reading code alone.
 
+## 2026-12-11
+
+### Two-axis risk model and canonical blue-chip registry
+
+- Split every finding into `TRADING`, `CENTRALIZATION` or `QUALITY`. The primary
+  verdict, grade and 0-100 score now use only trading and rug-pull hazards.
+  Standard mint, blacklist/freeze, pause and upgrade powers are disclosed in a
+  separate `centralization` section with raw, mitigated and remaining scores.
+- Added maturity scoring from token age, active pool count, total liquidity and
+  holder count. Maturity mitigates centralization by up to 25 points. It cannot
+  cancel a honeypot or an excessive tax.
+- Added `src/bluechip.ts` with exact checksummed-address registries for Ethereum
+  and Base. A clean completed simulation caps a verified asset at SAFE / grade A
+  and 8/100. A live anomaly still wins.
+- Added browser URL sync (`?tab=scanner&chain=base&token=0x...`), a report
+  `Copy share link` button, a verified badge and asset note, two-axis cards, and
+  immediate report clearing on a chain switch.
+- Tests: USDC on Ethereum and Base is SAFE / grade A with the badge, note,
+  standard powers and MATURE stability; a fake `USDC` symbol at a non-canonical
+  address gets no override; exact-address lookup is covered.
+- Checks: `npm run typecheck`, `npm run lint`, `npm test` (124 passed, 5
+  skipped), `npm run build:web`.
+- Local browser check: Base USDC finished in 3.5 s with SAFE / A, 1/100,
+  verified badge and Circle note, centralization HIGH 65/100 (raw 90, maturity
+  -25), maturity MATURE 100/100 with 3.3 years of history, 21 pools, $125.94M
+  liquidity and 13,350,498 holders. The share link matched the current URL, and
+  switching to Ethereum cleared the report immediately.
+
 ## 2026-12-10
 
 ### 1. USDC false positives (static analysis)

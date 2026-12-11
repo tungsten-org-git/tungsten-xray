@@ -7,11 +7,16 @@ const NON_NEGATIVE = z.number().min(0);
 
 const Severity = z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'INFO']);
 const Confidence = z.enum(['HIGH', 'MEDIUM', 'LOW']);
-const Verdict = z.enum(['DANGEROUS', 'HIGH_RISK', 'CAUTION', 'LOW_RISK', 'UNKNOWN']);
+const Verdict = z.enum(['SAFE', 'DANGEROUS', 'HIGH_RISK', 'CAUTION', 'LOW_RISK', 'UNKNOWN']);
 const Grade = z.enum(['A', 'B', 'C', 'D', 'F', '?']);
+const RiskArea = z.enum(['TRADING', 'CENTRALIZATION', 'QUALITY']);
+const CentralizationLevel = z.enum(['MINIMAL', 'LOW', 'MODERATE', 'ELEVATED', 'HIGH']);
+const MaturityTier = z.enum(['NEW', 'EMERGING', 'ESTABLISHED', 'MATURE']);
+const BlueChipCategory = z.enum(['Stablecoin', 'Wrapped asset', 'Governance', 'Meme']);
 
 export const FindingSchema = z.object({
   id: z.string().min(1),
+  area: RiskArea,
   category: z.enum([
     'HONEYPOT',
     'TRADING_TAX',
@@ -407,6 +412,47 @@ const DataSourcesSchema = z.object({
   etherscan: z.boolean(),
 });
 
+const BlueChipSchema = z.object({
+  verified: z.literal(true),
+  address: ADDRESS,
+  name: z.string().min(1),
+  symbol: z.string().min(1),
+  category: BlueChipCategory,
+  note: z.string().min(1),
+});
+
+const TradingSafetySchema = z.object({
+  score: z.number().min(0).max(100),
+  verdict: Verdict,
+  grade: Grade,
+  summary: z.array(z.string()),
+  anomaly: z.boolean(),
+});
+
+const CentralizationSchema = z.object({
+  score: z.number().min(0).max(100),
+  rawScore: z.number().min(0).max(100),
+  level: CentralizationLevel,
+  mitigation: z.number().min(0).max(100),
+  capabilities: z.array(z.enum(CAPABILITY_KEYS)),
+  standardPowers: z.array(z.enum(CAPABILITY_KEYS)),
+  ownerKind: z.enum(['EOA', 'CONTRACT', 'ZERO', 'DEAD', 'UNKNOWN']),
+  proxy: z.boolean(),
+  notes: z.array(z.string()),
+  mitigations: z.array(z.string()),
+});
+
+const MaturitySchema = z.object({
+  score: z.number().min(0).max(100),
+  tier: MaturityTier,
+  ageDays: z.number().nullable(),
+  poolCount: z.number().int().min(0),
+  liquidityUsd: z.number().nullable(),
+  holderCount: z.number().int().nullable(),
+  notes: z.array(z.string()),
+  mitigations: z.array(z.string()),
+});
+
 export const ScanReportSchema = z.object({
   schemaVersion: z.literal('1.0'),
   tool: z.object({ name: z.string(), version: z.string() }),
@@ -428,6 +474,10 @@ export const ScanReportSchema = z.object({
   grade: Grade,
   confidence: Confidence,
   summary: z.array(z.string().min(1)),
+  tradingSafety: TradingSafetySchema,
+  centralization: CentralizationSchema,
+  maturity: MaturitySchema,
+  blueChip: BlueChipSchema.nullable(),
   findings: z.array(FindingSchema),
   contract: ContractFactsSchema,
   ownership: PrivilegeFactsSchema,

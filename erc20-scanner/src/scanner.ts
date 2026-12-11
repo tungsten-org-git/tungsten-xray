@@ -213,7 +213,7 @@ async function scanTokenInternal(options: ScanOptions, injectedLogger?: Logger):
       simulation,
     };
     const findings = buildFindings(facts);
-    const score = scoreFindings(findings, facts);
+    const score = scoreFindings(findings, facts, chain.chainId);
 
     const dataSources: DataSources = {
       rpc: rpc.endpointLabels,

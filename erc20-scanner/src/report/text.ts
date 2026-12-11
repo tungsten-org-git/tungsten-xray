@@ -33,12 +33,20 @@ export function renderReport(report: ScanReport, options: RenderOptions = {}): s
         ? paint.red
         : report.verdict === 'CAUTION'
           ? paint.yellow
-          : report.verdict === 'LOW_RISK'
+          : report.verdict === 'LOW_RISK' || report.verdict === 'SAFE'
             ? paint.green
             : paint.dim;
   lines.push(
-    `Verdict   ${verdictColor(paint.bold(report.verdict))}   Score ${report.riskScore}/100   Grade ${report.grade}   Confidence ${report.confidence}`,
+    `Trading   ${verdictColor(paint.bold(report.verdict))}   Score ${report.riskScore}/100   Grade ${report.grade}   Confidence ${report.confidence}`,
   );
+  if (report.blueChip) {
+    lines.push(`Blue-chip ${paint.green('VERIFIED')}   ${report.blueChip.name} (${report.blueChip.symbol})`);
+    lines.push(`          ${report.blueChip.note}`);
+  }
+  lines.push(
+    `Powers    ${report.centralization.level}   Admin exposure ${report.centralization.score}/100 (raw ${report.centralization.rawScore}, maturity -${report.centralization.mitigation})`,
+  );
+  lines.push(`Maturity  ${report.maturity.tier}   Stability ${report.maturity.score}/100`);
   lines.push('');
 
   lines.push(paint.bold('Summary'));
@@ -46,6 +54,7 @@ export function renderReport(report: ScanReport, options: RenderOptions = {}): s
   lines.push('');
 
   lines.push(paint.bold(`Findings (${report.findings.length})`));
+  lines.push(paint.dim('  The primary grade uses TRADING findings only. CENTRALIZATION findings are shown separately.'));
   if (report.findings.length === 0) {
     lines.push(paint.dim('  No findings were raised from the available data.'));
   } else {
@@ -58,7 +67,7 @@ export function renderReport(report: ScanReport, options: RenderOptions = {}): s
       lines.push('');
       lines.push(`  ${severityLabel(group.severity, paint)}`);
       for (const finding of group.items) {
-        lines.push(`    ${paint.bold(finding.title)} ${paint.dim(`[${finding.id}] confidence ${finding.confidence}`)}`);
+        lines.push(`    ${paint.bold(finding.title)} ${paint.dim(`[${finding.area}] [${finding.id}] confidence ${finding.confidence}`)}`);
         lines.push(...wrap(finding.description, 4, 108));
         const evidence = finding.evidence.slice(0, options.maxEvidence ?? 5);
         for (const item of evidence) {
@@ -95,7 +104,10 @@ export function renderReport(report: ScanReport, options: RenderOptions = {}): s
   }
   lines.push('');
 
-  lines.push(paint.bold('Ownership'));
+  lines.push(paint.bold('Contract powers and ownership'));
+  lines.push(
+    `  Admin exposure ${report.centralization.level} (${report.centralization.score}/100 after ${report.centralization.mitigation} points of maturity mitigation; raw ${report.centralization.rawScore}/100)`,
+  );
   lines.push(
     `  Owner ${report.ownership.owner ?? 'unknown'} (${report.ownership.ownerKind})   Deployer ${report.contract.creation.deployer ?? 'unknown'}`,
   );
@@ -103,6 +115,11 @@ export function renderReport(report: ScanReport, options: RenderOptions = {}): s
     .filter(([, value]) => value.present)
     .map(([key]) => key);
   lines.push(`  Capabilities ${capabilities.length > 0 ? capabilities.join(', ') : 'none detected'}`);
+  for (const note of report.centralization.notes) lines.push(paint.dim(`    - ${note}`));
+  lines.push(
+    `  Maturity ${report.maturity.tier} (${report.maturity.score}/100)   Age ${report.maturity.ageDays === null ? 'unknown' : `${report.maturity.ageDays} days`}   Pools ${report.maturity.poolCount}   Holders ${report.maturity.holderCount ?? 'unknown'}`,
+  );
+  for (const mitigation of report.maturity.mitigations) lines.push(paint.dim(`    + ${mitigation}`));
   if (report.contract.proxy.isProxy) {
     lines.push(
       `  Proxy ${report.contract.proxy.pattern} implementation ${report.contract.proxy.implementation ?? 'unknown'}`,

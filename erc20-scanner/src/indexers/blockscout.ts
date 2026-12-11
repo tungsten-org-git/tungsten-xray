@@ -65,6 +65,13 @@ export interface BlockscoutAddressInfo extends BlockscoutAddress {
   transactions_count?: string | number | null;
 }
 
+export interface BlockscoutTransactionInfo {
+  hash?: string | null;
+  block_number?: number | string | null;
+  timestamp?: string | null;
+  status?: string | null;
+}
+
 export interface BlockscoutClientOptions {
   timeoutMs?: number;
   retries?: number;
@@ -141,6 +148,10 @@ export class BlockscoutClient {
 
   async getSmartContract(address: Address): Promise<BlockscoutSmartContract | null> {
     return this.get<BlockscoutSmartContract>(`/api/v2/smart-contracts/${address}`);
+  }
+
+  async getTransaction(hash: string): Promise<BlockscoutTransactionInfo | null> {
+    return this.get<BlockscoutTransactionInfo>(`/api/v2/transactions/${hash}`);
   }
 
   private async get<T>(path: string): Promise<T | null> {

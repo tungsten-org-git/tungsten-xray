@@ -4,8 +4,12 @@ export type { Address, Hex };
 
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
 export type Confidence = 'HIGH' | 'MEDIUM' | 'LOW';
-export type Verdict = 'DANGEROUS' | 'HIGH_RISK' | 'CAUTION' | 'LOW_RISK' | 'UNKNOWN';
+export type Verdict = 'SAFE' | 'DANGEROUS' | 'HIGH_RISK' | 'CAUTION' | 'LOW_RISK' | 'UNKNOWN';
 export type ReportGrade = 'A' | 'B' | 'C' | 'D' | 'F' | '?';
+export type RiskArea = 'TRADING' | 'CENTRALIZATION' | 'QUALITY';
+export type CentralizationLevel = 'MINIMAL' | 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
+export type MaturityTier = 'NEW' | 'EMERGING' | 'ESTABLISHED' | 'MATURE';
+export type BlueChipCategory = 'Stablecoin' | 'Wrapped asset' | 'Governance' | 'Meme';
 
 export type FindingCategory =
   | 'HONEYPOT'
@@ -24,6 +28,8 @@ export type FindingCategory =
 export interface Finding {
   id: string;
   category: FindingCategory;
+  /** Which risk axis uses this finding. The primary grade uses TRADING only. */
+  area: RiskArea;
   severity: Severity;
   confidence: Confidence;
   title: string;
@@ -428,6 +434,48 @@ export interface DataSources {
   etherscan: boolean;
 }
 
+export interface BlueChipFacts {
+  verified: true;
+  address: Address;
+  name: string;
+  symbol: string;
+  category: BlueChipCategory;
+  note: string;
+}
+
+export interface TradingSafetyFacts {
+  score: number;
+  verdict: Verdict;
+  grade: ReportGrade;
+  summary: string[];
+  anomaly: boolean;
+}
+
+export interface CentralizationFacts {
+  /** Admin exposure after maturity mitigation. This is not the trading grade. */
+  score: number;
+  rawScore: number;
+  level: CentralizationLevel;
+  mitigation: number;
+  capabilities: Capability[];
+  standardPowers: Capability[];
+  ownerKind: OwnerKind;
+  proxy: boolean;
+  notes: string[];
+  mitigations: string[];
+}
+
+export interface MaturityFacts {
+  score: number;
+  tier: MaturityTier;
+  ageDays: number | null;
+  poolCount: number;
+  liquidityUsd: number | null;
+  holderCount: number | null;
+  notes: string[];
+  mitigations: string[];
+}
+
 export interface ScanReport {
   schemaVersion: '1.0';
   tool: {
@@ -452,6 +500,10 @@ export interface ScanReport {
   grade: ReportGrade;
   confidence: Confidence;
   summary: string[];
+  tradingSafety: TradingSafetyFacts;
+  centralization: CentralizationFacts;
+  maturity: MaturityFacts;
+  blueChip: BlueChipFacts | null;
   findings: Finding[];
   contract: ContractFacts;
   ownership: PrivilegeFacts;

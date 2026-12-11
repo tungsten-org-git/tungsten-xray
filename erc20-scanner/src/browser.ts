@@ -202,7 +202,16 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     progress('Reading source, privileges, liquidity and holders in parallel…');
 
     const contractStarted = Date.now();
-    const creatorPromise = withTimeout(blockscout.getAddress(address), 1_500).catch(() => null);
+    // One extra Blockscout request gives the token age without the expensive
+    // log scan that the CLI uses. It runs in parallel with contract analysis.
+    const creatorPromise = withTimeout(
+      blockscout.getAddress(address).then(async (info) => {
+        if (!info?.creation_transaction_hash) return { info, tx: null };
+        const tx = await withTimeout(blockscout.getTransaction(info.creation_transaction_hash), 1_500).catch(() => null);
+        return { info, tx };
+      }),
+      2_500,
+    ).catch(() => null);
     const contractPromise = analyzeContract({
       rpc,
       chain,
@@ -264,7 +273,18 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
 
     const contractResult = await contractPromise;
     const contract = contractResult.facts;
-    const [creatorInfo, geckoInfo] = await Promise.all([creatorPromise, geckoInfoPromise]);
+    const [creatorResult, geckoInfo] = await Promise.all([creatorPromise, geckoInfoPromise]);
+    const creatorInfo = creatorResult?.info ?? null;
+    if (contract.creation.blockNumber === null && creatorResult?.tx) {
+      const creationBlock = Number(creatorResult.tx.block_number);
+      const creationTimestamp = creatorResult.tx.timestamp ? Math.floor(Date.parse(creatorResult.tx.timestamp) / 1000) : NaN;
+      if (Number.isFinite(creationBlock)) contract.creation.blockNumber = creationBlock;
+      if (Number.isFinite(creationTimestamp)) {
+        contract.creation.blockTimestamp = creationTimestamp;
+        contract.creation.tokenAgeDays = Math.max(0, Math.floor((blockTimestamp - creationTimestamp) / 86_400));
+        contract.creation.notes.push('Creation block and token age came from Blockscout transaction metadata.');
+      }
+    }
     if (!contract.creation.deployer && creatorInfo?.creator_address_hash) {
       contract.creation.deployer = creatorInfo.creator_address_hash;
       contract.creation.notes.push(
@@ -322,7 +342,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
       simulation,
     };
     const findings = buildFindings(facts);
-    const score = scoreFindings(findings, facts);
+    const score = scoreFindings(findings, facts, chain.chainId);
     const limitations = [
       'Browser scan: trades use a single eth_call with state overrides, not an Anvil fork with signed transactions.',
       'Deployer history and token-age analysis were skipped in this browser scan; the creator address, when available, comes from Blockscout metadata.',

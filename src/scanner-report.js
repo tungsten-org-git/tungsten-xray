@@ -46,6 +46,182 @@ const HOLDER_KIND_LABELS = {
   UNKNOWN: 'Unknown'
 };
 
+const AREA_LABELS = {
+  TRADING: 'Trading & Rug Pull',
+  CENTRALIZATION: 'Contract Powers & Centralization',
+  QUALITY: 'Data Quality'
+};
+
+const CENTRALIZATION_TONE = {
+  MINIMAL: 'good',
+  LOW: 'good',
+  MODERATE: 'warn',
+  ELEVATED: 'warn',
+  HIGH: 'bad'
+};
+
+const MATURITY_TONE = {
+  NEW: 'neutral',
+  EMERGING: 'warn',
+  ESTABLISHED: 'good',
+  MATURE: 'good'
+};
+
+function verdictTone(verdict) {
+  const value = String(verdict || '').toUpperCase();
+  if (value === 'SAFE' || value === 'LOW_RISK') return 'good';
+  if (value === 'CAUTION') return 'warn';
+  if (value === 'HIGH_RISK' || value === 'DANGEROUS') return 'bad';
+  return 'neutral';
+}
+
+function centralizationTone(level) {
+  return CENTRALIZATION_TONE[level] || 'neutral';
+}
+
+function maturityTone(tier) {
+  return MATURITY_TONE[tier] || 'neutral';
+}
+
+function capabilityLabels(keys) {
+  return (keys || []).map(key => CAPABILITY_LABELS[key] || key);
+}
+
+function shareUrl(report) {
+  try {
+    const url = new URL(location.href);
+    const params = new URLSearchParams();
+    params.set('tab', 'scanner');
+    params.set('chain', Number(report.chainId) === 8453 ? 'base' : 'ethereum');
+    params.set('token', report.token.address);
+    url.search = params.toString();
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function blueChipNote(report) {
+  if (!report.blueChip) return '';
+  const anomaly = report.tradingSafety && report.tradingSafety.anomaly;
+  return '<div class="blue-chip-note">'
+    + '<p>' + text(report.blueChip.note) + '</p>'
+    + (anomaly
+      ? '<p class="scan-warning">The live simulation found a trading anomaly, so the blue-chip SAFE / A override was not applied. The verified address badge is still shown.</p>'
+      : '')
+    + '</div>';
+}
+
+function axisCards(report) {
+  const trading = report.tradingSafety || { score: report.riskScore, verdict: report.verdict };
+  const centralization = report.centralization;
+  if (!centralization) return '';
+  const standard = centralization.standardPowers && centralization.standardPowers.length
+    ? capabilityLabels(centralization.standardPowers).join(', ')
+    : 'No standard admin powers detected';
+  return '<div class="axis-grid">'
+    + '<div class="axis-card tone-' + verdictTone(trading.verdict) + '">'
+    + '<div class="axis-label">Trading & Rug Safety</div>'
+    + '<div class="axis-value">' + text(String(trading.verdict || '').replace(/_/g, ' ')) + ' · ' + text(trading.score) + '/100</div>'
+    + '<div class="axis-sub">Honeypot, taxes, transfer limits and liquidity</div>'
+    + '</div>'
+    + '<div class="axis-card tone-' + centralizationTone(centralization.level) + '">'
+    + '<div class="axis-label">Contract Powers & Centralization</div>'
+    + '<div class="axis-value">' + text(centralization.level) + ' · ' + text(centralization.score) + '/100</div>'
+    + '<div class="axis-sub">' + text(standard) + '</div>'
+    + '</div>'
+    + '</div>';
+}
+
+function centralizationCard(report) {
+  const centralization = report.centralization;
+  if (!centralization) {
+    return '<div class="report-card"><h3>Contract Powers & Centralization</h3><p class="muted-note">Not available in this report.</p></div>';
+  }
+  const caps = (centralization.capabilities || []).map(key =>
+    '<span class="cap-pill" title="' + text((report.ownership.capabilities[key] && report.ownership.capabilities[key].functions || []).join(', ')) + '">'
+    + text(CAPABILITY_LABELS[key] || key) + '</span>'
+  ).join('');
+  const hidden = report.contract.hiddenPrivilegedSelectors || [];
+  return '<div class="report-card centralization-card">'
+    + '<h3>Contract Powers & Centralization</h3>'
+    + '<div class="axis-inline"><span class="health-chip tone-' + centralizationTone(centralization.level) + '">'
+    + text(centralization.level) + '</span><strong>' + text(centralization.score) + '/100</strong>'
+    + '<span class="muted-note">admin exposure · raw ' + text(centralization.rawScore)
+    + ' · maturity −' + text(centralization.mitigation) + '</span></div>'
+    + '<div class="cap-list">' + (caps || '<span class="muted-note">No mint, freeze, pause or upgrade powers detected.</span>') + '</div>'
+    + '<ul class="scan-note-list">' + (centralization.notes || []).map(note => '<li>' + text(note) + '</li>').join('') + '</ul>'
+    + (hidden.length
+      ? '<p class="scan-warning">' + hidden.length + ' privileged selector(s) appear in bytecode but not in the verified ABI.</p>'
+      : '')
+    + '<p class="muted-note">This is a separate axis. Standard issuer controls are disclosed here and do not lower the trading-safety grade.</p>'
+    + '</div>';
+}
+
+function maturityCard(report) {
+  const maturity = report.maturity;
+  if (!maturity) {
+    return '<div class="report-card"><h3>Stability & Maturity</h3><p class="muted-note">Not available in this report.</p></div>';
+  }
+  const age = maturity.ageDays == null
+    ? 'unknown'
+    : maturity.ageDays >= 365
+      ? (maturity.ageDays / 365).toFixed(1) + ' years'
+      : maturity.ageDays + ' days';
+  const holderCount = maturity.holderCount == null
+    ? 'unknown'
+    : Number(maturity.holderCount).toLocaleString('en-US');
+  return '<div class="report-card maturity-card">'
+    + '<h3>Stability & Maturity</h3>'
+    + '<div class="axis-inline"><span class="health-chip tone-' + maturityTone(maturity.tier) + '">'
+    + text(maturity.tier) + '</span><strong>' + text(maturity.score) + '/100</strong>'
+    + '<span class="muted-note">stability score</span></div>'
+    + rows([
+      ['Age', text(age)],
+      ['Active pools', text(maturity.poolCount)],
+      ['Total liquidity', text(usd(maturity.liquidityUsd))],
+      ['Holders', text(holderCount)]
+    ])
+    + (maturity.mitigations.length
+      ? '<p class="muted-note">Mitigating factors: ' + maturity.mitigations.map(text).join(', ') + '.</p>'
+      : '')
+    + ((maturity.notes || []).length
+      ? '<p class="muted-note">' + maturity.notes.map(text).join(' ') + '</p>'
+      : '')
+    + '<p class="muted-note">Age, pool depth and holder breadth lower the centralization score. They never cancel a honeypot or an excessive tax.</p>'
+    + '</div>';
+}
+
+function findingCard(finding) {
+  const severity = String(finding.severity).toLowerCase();
+  const evidence = (finding.evidence || []).map(item => '<li>' + text(item) + '</li>').join('');
+  return '<details class="finding sev-' + severity + '"' + (severity === 'critical' || severity === 'high' ? ' open' : '') + '>'
+    + '<summary><span class="severity sev-' + severity + '">' + text(finding.severity) + '</span>'
+    + '<span class="finding-title">' + text(finding.title) + '</span>'
+    + '<span class="finding-conf">' + text(finding.confidence) + ' confidence</span></summary>'
+    + '<p>' + text(finding.description) + '</p>'
+    + (finding.recommendation ? '<p class="finding-rec"><strong>What to check:</strong> ' + text(finding.recommendation) + '</p>' : '')
+    + (evidence ? '<details class="evidence"><summary>Evidence (' + finding.evidence.length + ')</summary><ul>' + evidence + '</ul></details>' : '')
+    + '</details>';
+}
+
+function findingsSections(report) {
+  const areas = ['TRADING', 'CENTRALIZATION', 'QUALITY'];
+  const sections = areas.map(area => {
+    const items = report.findings.filter(finding => (finding.area || 'TRADING') === area);
+    if (!items.length) return '';
+    const open = area === 'QUALITY' ? '' : ' open';
+    const note = area === 'CENTRALIZATION'
+      ? '<p class="muted-note">Shown for transparency. These findings do not drive the primary grade.</p>'
+      : '';
+    return '<details class="finding-group"' + open + '><summary><span class="finding-group-title">'
+      + text(AREA_LABELS[area]) + ' (' + items.length + ')</span></summary>'
+      + note + items.map(findingCard).join('') + '</details>';
+  }).join('');
+  return sections || '<p class="muted-note">No findings were raised from the available data.</p>';
+}
+
 let currentReport = null;
 let livePartialState = {};
 let livePartialVisible = false;
@@ -172,18 +348,23 @@ function lpSection(report) {
 function summaryText(report) {
   const simulation = report.simulation;
   const honeypot = simulation.honeypot === true ? 'YES' : simulation.honeypot === false ? 'No' : 'Not proven';
+  const centralization = report.centralization;
   return [
     (report.token.name || 'Unknown token') + ' (' + (report.token.symbol || '?') + ')',
     report.token.address,
-    'Grade ' + report.grade + ' · Risk ' + report.riskScore + '/100 · '
-      + String(report.verdict || '').replace(/_/g, ' ') + ' · ' + report.confidence + ' confidence',
+    report.blueChip ? 'Verified blue-chip asset: ' + report.blueChip.name + ' (' + report.blueChip.symbol + ')' : '',
+    'Trading safety: ' + String(report.verdict || '').replace(/_/g, ' ')
+      + ' · ' + report.riskScore + '/100 · Grade ' + report.grade + ' · ' + report.confidence + ' confidence',
+    centralization
+      ? 'Contract powers: ' + centralization.level + ' · ' + centralization.score + '/100 admin exposure'
+      : '',
     'Buy tax: ' + taxText(simulation.buy.taxBps)
       + ' · Sell tax: ' + taxText(simulation.sell.taxBps)
       + ' · Transfer tax: ' + taxText(simulation.transfer.taxBps)
       + ' · Honeypot: ' + honeypot,
     '',
     ...(report.summary || [])
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 /** Resolve the payload for the report-level copy controls. */
@@ -191,6 +372,7 @@ export function copyPayload(kind) {
   if (!currentReport) return '';
   if (kind === 'json') return JSON.stringify(currentReport, null, 2);
   if (kind === 'summary') return summaryText(currentReport);
+  if (kind === 'share') return shareUrl(currentReport);
   return '';
 }
 
@@ -222,30 +404,9 @@ export function renderReport(report) {
     ? 'atomic eth_call simulation'
     : simulation.mode === 'FORK' ? 'fork simulation' : 'no simulation';
 
-  const findingsHtml = report.findings.length
-    ? report.findings.map(finding => {
-      const severity = String(finding.severity).toLowerCase();
-      const evidence = (finding.evidence || []).map(item => '<li>' + text(item) + '</li>').join('');
-      return '<details class="finding sev-' + severity + '"' + (severity === 'critical' || severity === 'high' ? ' open' : '') + '>'
-        + '<summary><span class="severity sev-' + severity + '">' + text(finding.severity) + '</span>'
-        + '<span class="finding-title">' + text(finding.title) + '</span>'
-        + '<span class="finding-conf">' + text(finding.confidence) + ' confidence</span></summary>'
-        + '<p>' + text(finding.description) + '</p>'
-        + (finding.recommendation ? '<p class="finding-rec"><strong>What to check:</strong> ' + text(finding.recommendation) + '</p>' : '')
-        + (evidence ? '<details class="evidence"><summary>Evidence (' + finding.evidence.length + ')</summary><ul>' + evidence + '</ul></details>' : '')
-        + '</details>';
-    }).join('')
-    : '<p class="muted-note">No findings were raised from the available data.</p>';
+  const findingsHtml = findingsSections(report);
 
   const ownership = report.ownership;
-  const presented = CAPABILITY_ORDER
-    .filter(key => ownership.capabilities && ownership.capabilities[key] && ownership.capabilities[key].present)
-    .map(key => {
-      const capability = ownership.capabilities[key];
-      const functions = (capability.functions || []).join(', ');
-      return '<span class="cap-pill" title="' + text(functions) + '">' + text(CAPABILITY_LABELS[key] || key) + '</span>';
-    });
-  const hidden = report.contract.hiddenPrivilegedSelectors || [];
   const proxy = report.contract.proxy;
   const verification = report.contract.verification;
   const creator = report.contract.creation ? report.contract.creation.deployer : null;
@@ -272,21 +433,26 @@ export function renderReport(report) {
     '<section class="scan-hero grade-' + text(grade.toLowerCase()) + '">',
     '<div class="grade-badge">' + text(grade) + '</div>',
     '<div class="scan-hero-main">',
-    '<div class="scan-token-name">' + text(name) + '<span>' + text(symbol) + '</span></div>',
+    '<div class="scan-token-name">' + text(name) + '<span>' + text(symbol) + '</span>'
+      + (report.blueChip ? '<span class="blue-chip-badge">Verified Blue-Chip Asset</span>' : '') + '</div>',
     '<div class="scan-token-address">' + addressLink(report.token.address, 'token contract address', report.chainId)
       + '<span class="token-explorers">' + tokenExplorerLinks(report) + '</span></div>',
-    '<div class="scan-verdict-line"><span class="verdict-chip">' + text(verdict) + '</span>'
-      + '<strong>' + text(report.riskScore) + '/100</strong> · ' + text(report.confidence) + ' confidence</div>',
+    '<div class="scan-verdict-line"><span class="verdict-chip tone-' + verdictTone(report.verdict) + '">' + text(verdict) + '</span>'
+      + '<strong>' + text(report.riskScore) + '/100</strong> · ' + text(report.confidence) + ' confidence'
+      + '<span class="axis-caption">Trading & Rug Safety</span></div>',
     '</div>',
     '<div class="scan-hero-meta">Block ' + text(report.blockNumber) + '<br>' + text(durationText(report.durationMs)) + '</div>',
     '</section>',
+    blueChipNote(report),
     '<div class="report-actions">'
       + '<span class="muted-note">Copy this report</span>'
+      + copyKindButton('share', 'Copy a share link that opens this scan', 'Copy share link')
       + copyKindButton('summary', 'Copy plain-English summary', 'Copy summary')
       + copyKindButton('json', 'Copy full JSON report', 'Copy JSON')
       + '</div>',
     '<div class="scan-summary card"><h3>Plain-English summary</h3><ul>'
       + report.summary.map(line => '<li>' + text(line) + '</li>').join('') + '</ul></div>',
+    axisCards(report),
     '<div class="metric-grid">',
     metric('Buy tax', taxText(simulation.buy.taxBps), buySub, taxTone(simulation.buy.taxBps)),
     metric('Sell tax', taxText(simulation.sell.taxBps), sellSub, taxTone(simulation.sell.taxBps)),
@@ -296,15 +462,10 @@ export function renderReport(report) {
     simulationReady ? '' : '<div class="scan-notice">The atomic trade simulation did not complete. Tax and honeypot results are not proven. '
       + (simulation.errors || []).map(text).join(' ') + '</div>',
     '<div class="report-grid">',
-    '<div class="report-card"><h3>Ownership, proxy and verification</h3>' + rows(ownershipRows) + '</div>',
-    '<div class="report-card"><h3>Privileged powers</h3><div class="cap-list">'
-      + (presented.length ? presented.join('') : '<span class="muted-note">No privileged mutators were detected.</span>')
-      + '</div>'
-      + (hidden.length
-        ? '<p class="scan-warning">' + hidden.length + ' privileged selector(s) appear in bytecode but not in the verified ABI.</p>'
-        : '')
-      + '<p class="muted-note">Owner controls are not automatically malicious. Check who controls the owner and whether it is a timelock or multisig.</p></div>',
+    centralizationCard(report),
+    maturityCard(report),
     '</div>',
+    '<div class="report-card"><h3>Ownership, proxy and verification</h3>' + rows(ownershipRows) + '</div>',
     '<div class="report-card"><h3>Top holders</h3>' + holderTable(report) + '</div>',
     '<div class="report-card"><h3>Liquidity health</h3>' + lpSection(report) + '</div>',
     '<div class="report-card"><h3>Findings (' + report.findings.length + ')</h3>' + findingsHtml + '</div>',

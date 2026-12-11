@@ -2,8 +2,10 @@
 
 A production-grade scanner for Ethereum mainnet and Base (chain ID 8453)
 ERC-20 tokens. It combines real trade simulation with static analysis and
-produces deterministic findings and a deterministic risk score in a validated
-JSON report, plus a readable terminal report, a CLI and an HTTP API. On Base it
+produces deterministic findings and a two-axis risk model in a validated JSON
+report, plus a readable terminal report, a CLI and an HTTP API. The primary
+grade covers trading and rug-pull safety; standard issuer powers are reported
+on a separate centralization axis. On Base it
 routes through Uniswap V2/V3 and Aerodrome V2 (stable and volatile) and
 Slipstream, so Base-native tokens do not appear to have zero liquidity. Run
 timestamps and durations naturally vary.
@@ -12,7 +14,8 @@ The scanner answers five questions:
 
 1. Can the token be bought and sold, or is it a honeypot?
 2. Does the tax or transfer rule change later, by block or by time?
-3. Which privileged powers still exist, and who holds them?
+3. Which privileged powers still exist, and who holds them? These are reported
+   separately from the trading grade.
 4. Who holds the supply and the liquidity, and can the LP be removed?
 5. Is the deployed code the code that was verified?
 
@@ -149,15 +152,20 @@ set `SCANNER_API_KEY` or pass `--api-key`.
   "schemaVersion": "1.0",
   "chainId": 1,
   "blockNumber": 26602573,
-  "verdict": "CAUTION",          // LOW_RISK | CAUTION | HIGH_RISK | DANGEROUS
-  "riskScore": 27,               // 0..100
-  "grade": "C",
+  "verdict": "SAFE",             // SAFE | LOW_RISK | CAUTION | HIGH_RISK | DANGEROUS | UNKNOWN
+  "riskScore": 1,                // trading-safety score, 0..100
+  "grade": "A",
   "confidence": "HIGH",
+  "blueChip": { "verified": true, "name": "USD Coin", "symbol": "USDC", "category": "Stablecoin", "address": "0xA0b8…eB48", "note": "Verified stablecoin issued by Circle." },
+  "tradingSafety": { "score": 1, "verdict": "SAFE", "grade": "A", "anomaly": false, "summary": [] },
+  "centralization": { "score": 57, "rawScore": 82, "level": "ELEVATED", "mitigation": 25, "standardPowers": ["MINT", "BLACKLIST", "PAUSE_TRADING", "UPGRADE"] },
+  "maturity": { "score": 100, "tier": "MATURE", "ageDays": 2998, "poolCount": 20, "holderCount": 1000000 },
   "token": { "address": "0x…", "name": "USD Coin", "symbol": "USDC", "decimals": 6 },
   "findings": [
     {
       "id": "CAPABILITY_MINT",
       "category": "PRIVILEGE",
+      "area": "CENTRALIZATION",   // TRADING | CENTRALIZATION | QUALITY
       "severity": "MEDIUM",       // CRITICAL | HIGH | MEDIUM | INFO
       "confidence": "HIGH",
       "title": "Owner can mint new tokens",
@@ -176,11 +184,27 @@ set `SCANNER_API_KEY` or pass `--api-key`.
 }
 ```
 
-Scores add weighted findings: CRITICAL 45, HIGH 18, MEDIUM 7, INFO 1, scaled by
-finding confidence. Proven behaviour then applies hard caps: confirmed honeypot
-98, tax time-bomb 95, public privileged mutator 88, implementation
-self-destruct 90, missing liquidity 70. The score is deterministic for the same
-block and inputs.
+The primary `riskScore`, `verdict` and `grade` use only `TRADING` findings:
+honeypot behaviour, buy/sell/transfer tax, hidden tax changes, transfer locks
+and cooldowns, fake renouncements, and thin or unlocked liquidity. Proven
+behaviour applies hard caps: confirmed honeypot 98, tax time-bomb 95, public
+trading mutator 88, implementation self-destruct 90, missing liquidity 70.
+
+Standard issuer capabilities (`MINT`, `BLACKLIST`, `PAUSE_TRADING`, `UPGRADE`,
+`EXTERNAL_CALL`) are `CENTRALIZATION` findings. They appear in a dedicated
+`centralization` section and in the UI card, with the raw score, the maturity
+mitigation and the remaining admin exposure. They do not lower the trading
+grade. Maturity adds up to 25 mitigation points from token age, liquidity depth,
+active pool count and holder breadth. It never cancels a honeypot or an
+excessive tax.
+
+A match in the per-chain blue-chip registry is strict: chain ID plus the exact
+EIP-55 checksummed contract address. On a completed clean simulation a match
+caps the trading score at 8 and forces `SAFE` / grade A. A live anomaly still
+wins: honeypot, failed legs, 5% or more buy/sell tax, dynamic detonation, no
+primary pool, or less than $100k liquidity. The score is deterministic for the
+same block and inputs, except for the documented blue-chip launch-date
+fallback.
 
 ## Detection coverage
 
@@ -191,8 +215,12 @@ block and inputs.
 - Block and timestamp time-bombs, including a sell that starts to fail later.
 - Maximum transaction and maximum wallet limits through a size ladder.
 - Same-block cooldown and anti-bot sell guards.
-- Blacklist, pause, mint, balance rewrite, tax, limit, trading toggle, upgrade
-  and owner-restore capabilities.
+- Trading controls: balance rewrite, tax changes, transfer limits, trading
+  toggles and owner restore paths.
+- Issuer controls: mint, blacklist/freeze, pause and upgrade capabilities,
+  reported on the centralization axis.
+- Per-chain blue-chip registry for canonical Ethereum and Base assets, matched
+  by exact checksummed address.
 - Fake renouncement: an owner restore path while `owner()` is zero or a burn
   address.
 - Proxy detection: EIP-1967, EIP-1167, beacon, custom implementation slots.
@@ -217,7 +245,7 @@ block and inputs.
 npm run typecheck                    # tsc, no emit
 npm run lint                         # ESLint, zero warnings
 npm test                             # all offline tests (starts a local Anvil)
-npm run test:unit                    # parser, scoring, math, bytecode
+npm run test:unit                    # parser, two-axis scoring, math, bytecode
 npm run test:fork                    # simulation integration tests
 LIVE_SCAN=1 npm run test:live        # mainnet USDC, UNI and PEPE benchmarks
 ```
@@ -232,7 +260,10 @@ live fork benchmark needs `anvil`; without it that one test is skipped.
 The adversarial fixtures include a classic honeypot, a dynamic tax that arms
 after a delay, a tax armed at a fixed activation block, a same-block cooldown, a
 blacklist, a maximum-transaction limit, a token that silently ignores approve,
-a fake renouncement and a clean token for false-positive control.
+a fake renouncement and a clean token for false-positive control. Blue-chip
+coverage checks USDC on Ethereum and Base (SAFE / grade A, verified badge,
+separate admin powers, MATURE stability) and a fake USDC symbol at a
+non-canonical address, which gets no override.
 
 ## Architecture
 
@@ -244,7 +275,8 @@ src/
   indexers/     Blockscout, Sourcify, Etherscan v2, 4byte
   analysis/     contract, source, state, holders, liquidity, creation
   simulation/   fork (signed txs), atomic (state override), deep probes
-  scoring/      findings and deterministic score with hard caps
+  bluechip.ts   strict per-chain canonical asset registry
+  scoring/      two-axis findings, maturity and deterministic score
   report/       zod schema, validated builder, text renderer
   utils/        math, address, hex, retry/backoff and collection helpers
   api.ts        HTTP server with auth, queue and cache
@@ -271,6 +303,11 @@ Blockscout, Sourcify, Routescan, a per-chain holder index (`routescan` or
   (volatile/stable) and Slipstream. USDC is the preferred quote; WETH is the
   native-wrapped fallback.
 
+The blue-chip registry in `src/bluechip.ts` covers USDC, USDT, DAI, WETH,
+WBTC, UNI, LINK, AAVE and PEPE on Ethereum, and USDC, USDbC, WETH, cbETH,
+AERO and BRETT on Base. A symbol is never enough: only the exact checksummed
+contract address on the matching chain matches.
+
 Adding Arbitrum or BSC is a new `ChainConfig` entry plus a DEX family only when
 that chain has a custom pool interface. Analysis, scoring, the CLI, API and
 browser code read the registry; no chain-specific address is embedded in them.
@@ -296,7 +333,9 @@ built-in pools.
 - Base creator metadata prefers Blockscout, then GeckoTerminal. The creator is
   the deployer, not necessarily the current owner.
 - Historical creation timestamps need an archive RPC. When the timestamp is
-  missing, the scanner uses block distance as a maturity fallback.
+  missing, the scanner uses block distance as a maturity fallback. For a
+  canonical blue-chip asset, it may use the registry's known launch date and
+  labels that fact in the report.
 - Stablecoin quotes are valued at $1.00 unless a Chainlink DAI/USD feed is
   available.
 - Fork simulation uses signed transactions on a throwaway fork; it does not

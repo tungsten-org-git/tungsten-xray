@@ -1,6 +1,7 @@
 /** Contract / Token Analysis tab: search, scan orchestration and form events. */
 
 import { copyFromButton } from './clipboard.js';
+import { setTab } from './dom.js';
 import { copyPayload, renderLivePartial, renderReport, resetLivePartial } from './scanner-report.js';
 import { durationText, shortAddress, text, usd } from './scanner-format.js';
 import { isEvmAddress, loadTokenList, searchChainLabel, searchTokens } from './token-search.js';
@@ -41,7 +42,70 @@ let activeScanAddress = '';
 let activeChain = 1;
 let scanGeneration = 0;
 
+const CHAIN_SLUGS = { 1: 'ethereum', 8453: 'base' };
+
 const $ = id => document.getElementById(id);
+
+function chainIdFromSlug(value) {
+  const normalized = String(value || '').toLowerCase();
+  if (normalized === 'base' || normalized === '8453') return 8453;
+  if (normalized === 'ethereum' || normalized === 'eth' || normalized === '1') return 1;
+  return null;
+}
+
+function syncScannerUrl(options = {}) {
+  try {
+    const url = new URL(location.href);
+    const chainId = options.chainId || activeChainId;
+    url.searchParams.set('tab', 'scanner');
+    url.searchParams.set('chain', CHAIN_SLUGS[chainId] || 'ethereum');
+    if (options.token && validateAddress(options.token)) url.searchParams.set('token', options.token);
+    else url.searchParams.delete('token');
+    url.searchParams.delete('tx');
+    url.searchParams.delete('hex');
+    history.replaceState(null, '', url.pathname + (url.search ? url.search : '') + url.hash);
+  } catch {
+    // History is optional; a private-mode failure must not break the scan.
+  }
+}
+
+/** Called when the user opens the Token Analysis tab. */
+export function syncScannerTabUrl() {
+  const input = $('scannerAddress');
+  syncScannerUrl({ chainId: activeChainId, token: input ? input.value.trim() : '' });
+}
+
+/** Remove scanner state when the user leaves the token tab. */
+export function clearScannerUrl() {
+  try {
+    const url = new URL(location.href);
+    url.searchParams.delete('tab');
+    url.searchParams.delete('chain');
+    url.searchParams.delete('token');
+    history.replaceState(null, '', url.pathname + (url.search ? url.search : '') + url.hash);
+  } catch {
+    // Ignore history errors.
+  }
+}
+
+function readScannerUrl() {
+  try {
+    const params = new URLSearchParams(location.search);
+    const token = params.get('token');
+    return {
+      scanner: params.get('tab') === 'scanner',
+      chainId: chainIdFromSlug(params.get('chain')),
+      token: token && validateAddress(token) ? token : null
+    };
+  } catch {
+    return { scanner: false, chainId: null, token: null };
+  }
+}
+
+function emptyText(chain) {
+  return 'Pick ' + (chain.label === 'Ethereum' ? 'an' : 'a') + ' ' + chain.label
+    + ' preset, search by name, or paste a token address. The report shows trading safety, contract powers, top holders and liquidity health.';
+}
 
 function setStatus(message, busy) {
   const status = $('scannerStatus');
@@ -252,6 +316,7 @@ async function runScan() {
     addressInput.focus();
     return;
   }
+  syncScannerUrl({ chainId: activeChainId, token: address });
 
   const chain = CHAINS[activeChainId] || CHAINS[1];
   const rpcUrls = String(rpcInput ? rpcInput.value : '')
@@ -323,7 +388,19 @@ export function wireScanner() {
   document.querySelectorAll('[data-chain-id]').forEach(button => {
     button.addEventListener('click', () => setChain(Number(button.dataset.chainId)));
   });
-  setChain(1);
+  const initialUrl = readScannerUrl();
+  setChain(initialUrl.chainId || 1, { sync: false });
+  if (initialUrl.scanner) {
+    setTab('scanner');
+    if (initialUrl.token) {
+      addressInput.value = initialUrl.token;
+      setTimeout(() => {
+        runScan().catch(error => showError(error && error.message ? error.message : String(error)));
+      }, 0);
+    } else {
+      syncScannerUrl({ chainId: activeChainId, token: null });
+    }
+  }
 
   scanButton.addEventListener('click', () => {
     closeSuggestions();
@@ -406,8 +483,9 @@ export function wireScanner() {
 }
 
 /** Switch the Token Analysis form between Ethereum and Base. */
-function setChain(chainId) {
+function setChain(chainId, options = {}) {
   const next = CHAINS[chainId] ? chainId : 1;
+  const changed = next !== activeChainId;
   const previous = CHAINS[activeChainId];
   const addressInput = $('scannerAddress');
   const rpcInput = $('scannerRpc');
@@ -415,6 +493,24 @@ function setChain(chainId) {
     && Object.values(previous.presets).some(address => address.toLowerCase() === addressInput.value.trim().toLowerCase());
   activeChainId = next;
   const chain = CHAINS[next];
+
+  if (changed) {
+    // Stop an in-flight scan and remove the old chain's report immediately.
+    clearTimeout(searchTimer);
+    searchController?.abort();
+    searchRequest += 1;
+    scanGeneration += 1;
+    running = false;
+    const scanButton = $('scanBtn');
+    if (scanButton) {
+      scanButton.disabled = false;
+      scanButton.textContent = 'Scan token';
+    }
+    const report = $('scannerReport');
+    if (report) report.innerHTML = '<div class="scanner-empty">' + text(emptyText(chain)) + '</div>';
+    setStatus('', false);
+    if (options.sync !== false) syncScannerUrl({ chainId: next, token: null });
+  }
 
   document.querySelectorAll('[data-chain-id]').forEach(button => {
     const active = Number(button.dataset.chainId) === next;
@@ -446,11 +542,8 @@ function setChain(chainId) {
 
   if (rpcInput) rpcInput.value = chain.rpcs;
   const empty = document.querySelector('#scannerReport .scanner-empty');
-  if (empty) {
-    empty.textContent = 'Pick ' + (chain.label === 'Ethereum' ? 'an' : 'a') + ' ' + chain.label + ' preset, search by name, or paste a token address. '
-      + 'The report shows taxes, honeypot status, ownership and proxy flags, top holders and liquidity health.';
-  }
+  if (empty) empty.textContent = emptyText(chain);
   closeSuggestions();
-  setStatus('', false);
+  if (!changed) setStatus('', false);
   clearError();
 }

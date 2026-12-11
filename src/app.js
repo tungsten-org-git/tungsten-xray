@@ -25,7 +25,7 @@ import {
   lookupTronHash
 } from './lookups.js';
 import { setChain, tabFor } from './navigation.js';
-import { wireScanner } from './scanner-view.js';
+import { clearScannerUrl, syncScannerTabUrl, wireScanner } from './scanner-view.js';
 import { SAMPLES } from './samples.js';
 import { looksLikeSolanaTransaction } from './solana.js';
 import { beginDecode, cancelPending, isStale, state } from './state.js';
@@ -481,7 +481,11 @@ function wireEvents() {
       cancelPending();
       clearOutput();
       setTab(wanted);
-      if (wanted === 'scanner') return;
+      if (wanted === 'scanner') {
+        syncScannerTabUrl();
+        return;
+      }
+      clearScannerUrl();
       if (wanted === 'wallets') $('chainSel').value = 'auto';
       $('hexInput').value = state.tabValues[wanted] || '';
     });
@@ -529,10 +533,15 @@ function readUrlTarget() {
 }
 
 async function boot() {
-  setTab('tx');
+  const initialTab = new URLSearchParams(location.search).get('tab') === 'scanner' ? 'scanner' : 'tx';
+  setTab(initialTab);
   wireEvents();
   wireScanner();
   $('hexInput').placeholder = 'Paste a transaction hash, explorer URL, raw hex, or wallet address. Bitcoin, EVM chains, Tron, Solana and Monero are supported.';
+
+  // The scanner reads its own tab, chain and token parameters. Do not decode
+  // the default Bitcoin sample behind the hidden decoder panel.
+  if (initialTab === 'scanner') return;
 
   const target = readUrlTarget();
   if (target) {
