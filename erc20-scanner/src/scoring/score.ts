@@ -1,4 +1,5 @@
 import { findBlueChip, type BlueChipAsset } from '../bluechip.js';
+import { getChainConfig } from '../config.js';
 import type {
   BlueChipFacts,
   Capability,
@@ -81,7 +82,7 @@ export function scoreFindings(findings: Finding[], facts: ScannerFacts, chainId 
   const rawTrading = weightedScore(tradingFindings);
   let tradingScore = applyTradingCaps(rawTrading, tradingFindings);
 
-  const blueChipAnomaly = blueChip ? hasBlueChipAnomaly(facts) : false;
+  const blueChipAnomaly = blueChip ? hasBlueChipAnomaly(facts, blueChipAsset) : false;
   // A canonical blue-chip asset is held at SAFE / A unless its own live
   // simulation shows a trading anomaly. The badge is still shown either way.
   if (blueChip && !blueChipAnomaly) tradingScore = Math.min(tradingScore, 8);
@@ -108,6 +109,7 @@ export function scoreFindings(findings: Finding[], facts: ScannerFacts, chainId 
     maturity,
     blueChip,
     blueChipAnomaly,
+    chainId,
   });
   tradingSafety.summary = summary;
 
@@ -228,16 +230,28 @@ function toBlueChipFacts(asset: BlueChipAsset): BlueChipFacts {
 
 /**
  * The override is refused when the canonical asset's own live trade test shows
- * a real problem. Unavailable or partial simulations also refuse the override.
+ * a real problem. Unavailable or partial simulations also refuse the override,
+ * except for the wrapped native token: every route quotes it, so there is no
+ * independent pool to test. Its wrapper redemption is not a DEX trade.
  */
-function hasBlueChipAnomaly(facts: ScannerFacts): boolean {
+function hasBlueChipAnomaly(facts: ScannerFacts, asset: BlueChipAsset | null): boolean {
   const simulation = facts.simulation;
-  if (simulation.status !== 'COMPLETED') return true;
+  let wrappedNative = false;
+  if (asset) {
+    try {
+      wrappedNative = facts.contract.address.toLowerCase() === getChainConfig(asset.chainId).wrappedNative.toLowerCase();
+    } catch {
+      wrappedNative = false;
+    }
+  }
+  if (!wrappedNative && simulation.status !== 'COMPLETED') return true;
   if (simulation.honeypot === true) return true;
-  if (simulation.canBuy === false) return true;
-  if (simulation.buy.attempted && !simulation.buy.ok) return true;
-  if (simulation.sell.attempted && !simulation.sell.ok) return true;
-  if (simulation.transfer.attempted && !simulation.transfer.ok) return true;
+  if (!wrappedNative) {
+    if (simulation.canBuy === false) return true;
+    if (simulation.buy.attempted && !simulation.buy.ok) return true;
+    if (simulation.sell.attempted && !simulation.sell.ok) return true;
+    if (simulation.transfer.attempted && !simulation.transfer.ok) return true;
+  }
   if (simulation.dynamicTax.detonated) return true;
   const buyTax = maxNullable([simulation.buy.taxBps, simulation.dynamicTax.maxBuyTaxBps]);
   const sellTax = maxNullable([simulation.sell.taxBps, simulation.dynamicTax.maxSellTaxBps]);
@@ -376,6 +390,7 @@ function buildSummary(input: {
   maturity: MaturityFacts;
   blueChip: BlueChipFacts | null;
   blueChipAnomaly: boolean;
+  chainId: number;
 }): string[] {
   const {
     score,
@@ -388,6 +403,7 @@ function buildSummary(input: {
     maturity,
     blueChip,
     blueChipAnomaly,
+    chainId,
   } = input;
   const tokenName = [facts.metadata.name, facts.metadata.symbol ? `(${facts.metadata.symbol})` : null]
     .filter(Boolean)
@@ -397,12 +413,20 @@ function buildSummary(input: {
     `${tokenName || 'This token'} trading safety is ${verdict} (${score}/100, grade ${grade}). Report confidence: ${confidence}.`,
   );
 
+  let wrappedNative = false;
   if (blueChip) {
+    try {
+      wrappedNative = facts.contract.address.toLowerCase() === getChainConfig(chainId).wrappedNative.toLowerCase();
+    } catch {
+      wrappedNative = false;
+    }
     lines.push(
       `${blueChip.name} (${blueChip.symbol}) matches the verified blue-chip registry at ${blueChip.address}. ${blueChip.note}`,
     );
     if (!blueChipAnomaly) {
-      lines.push('The primary grade is held at SAFE / A because the live simulation found no trading anomaly.');
+      lines.push(wrappedNative
+        ? 'The canonical wrapped native asset is held at SAFE / A; its withdraw() redemption is not a DEX trade, so no DEX honeypot test applies.'
+        : 'The primary grade is held at SAFE / A because the live simulation found no trading anomaly.');
     }
   }
 
@@ -419,7 +443,9 @@ function buildSummary(input: {
 
   const simulation = facts.simulation;
   if (simulation.status === 'UNAVAILABLE') {
-    lines.push('A buy and sell cycle could not be simulated, so honeypot behavior is not proven either way.');
+    lines.push(wrappedNative
+      ? 'A DEX buy and sell cycle is not applicable to the wrapped native token; redemption happens through withdraw().'
+      : 'A buy and sell cycle could not be simulated, so honeypot behavior is not proven either way.');
   } else if (simulation.honeypot) {
     lines.push('The simulated sell failed after a successful buy. Treat the token as a honeypot.');
   } else {

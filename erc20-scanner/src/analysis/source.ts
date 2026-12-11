@@ -42,7 +42,7 @@ const GUARD_MODIFIER =
 /** Functions that move a caller's own tokens are public by design. Balance
  * writes in them are not privileged, even though "balance" is sensitive. */
 const SELF_SERVICE_FUNCTION =
-  /^(transfer|transferfrom|burn|burnfrom|_transfer|_update|_beforetokentransfer|_aftertokentransfer|send|move|approve|increaseallowance|decreaseallowance)$/i;
+  /^(transfer|transferfrom|burn|burnfrom|_transfer|_update|_beforetokentransfer|_aftertokentransfer|send|move|approve|increaseallowance|decreaseallowance|deposit)$/i;
 
 const ASSIGNMENT_OPERATORS = new Set([
   '=',

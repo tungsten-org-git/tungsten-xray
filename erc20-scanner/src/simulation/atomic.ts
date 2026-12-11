@@ -88,6 +88,20 @@ export async function runAtomicSimulation(inputs: AtomicSimulationInputs): Promi
     'Atomic mode uses eth_call state overrides. No state persists between probes, so a trap that needs several separate blocks is only sampled.',
   );
 
+  // The wrapped native token is the quote asset on every route, so there is
+  // no independent DEX pair to test. Redemption happens through withdraw(),
+  // not a swap, and a fake "buy failed" finding would be wrong.
+  if (inputs.token.toLowerCase() === inputs.chain.wrappedNative.toLowerCase()) {
+    facts.simulatedAtBlock = inputs.blockNumber;
+    facts.errors.push(
+      'The wrapped native token is the quote asset for every route, so a DEX honeypot test is not applicable.',
+    );
+    facts.limitations.push(
+      'Wrapped native tokens can be redeemed through withdraw(); this scan does not simulate a DEX buy and sell.',
+    );
+    return facts;
+  }
+
   const route = chooseSimulationRoute(inputs.liquidity, inputs.chain, inputs.token);
   if (!route) {
     facts.errors.push('No supported direct-WETH pool is available for simulation.');

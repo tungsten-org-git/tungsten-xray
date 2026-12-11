@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Transaction Decoder &amp; Byte Visualizer</title>
   <meta name="description" content="100% client-side inspector for Bitcoin &amp; EVM transactions. Paste any Tx Hash, Explorer URL, or Raw Hex." />
+  <!-- Optional: add <meta name="web3forms-access-key" content="YOUR_KEY" /> at deploy time.
+       Never commit a real Web3Forms key. With no key the Pro modal records the event locally. -->
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="container">
     <header>
       <h1>Transaction Decoder &amp; Byte Visualizer</h1>
-      <p class="subtitle">100% client-side inspector for Bitcoin, EVM chains, Tron, Solana &amp; Monero. Paste a Tx Hash, Explorer URL, Raw Hex, or a wallet address. Scan ERC-20 contracts in Token Analysis.</p>
+      <p class="subtitle">Stop opening 5 tabs to vet one token. Paste any contract, wallet, or tx—get the full plain-English verdict in seconds.</p>
     </header>
 
     <div class="tabs" role="tablist" aria-label="Analysis type">
@@ -72,7 +74,7 @@
         <div class="scanner-form-head">
           <div>
             <h2>Token &amp; Contract Scanner</h2>
-            <p class="muted-note">Search by name or symbol, or paste any Ethereum or Base ERC-20 contract. The scan runs in your browser with public RPCs. No wallet and no backend.</p>
+            <p class="muted-note">Search by name or symbol, or paste any Ethereum, Base or BNB Smart Chain ERC-20 contract. The scan runs in your browser with public RPCs. No wallet and no backend.</p>
           </div>
           <span class="pill-good">100% client-side</span>
         </div>
@@ -82,6 +84,7 @@
           <div class="chain-pills" role="radiogroup" aria-label="Token chain">
             <button type="button" class="chain-pill active" data-chain-id="1" role="radio" aria-checked="true">Ethereum</button>
             <button type="button" class="chain-pill" data-chain-id="8453" role="radio" aria-checked="false">Base</button>
+            <button type="button" class="chain-pill" data-chain-id="56" role="radio" aria-checked="false">BSC</button>
           </div>
         </div>
 
@@ -94,6 +97,11 @@
             <div id="scannerSuggestions" class="token-suggestions" role="listbox" aria-label="Ethereum token matches" hidden></div>
           </div>
           <button class="primary" id="scanBtn" type="button">Scan token</button>
+        </div>
+
+        <div class="trust-badge">
+          <span class="trust-dot" aria-hidden="true"></span>
+          <span>100% Client-Side &amp; Read-Only — Never asks to connect your wallet</span>
         </div>
 
         <div class="preset-row" aria-label="Quick test tokens">
@@ -109,7 +117,7 @@
           <input id="scannerRpc" class="scanner-input" type="text" spellcheck="false" />
           <label class="check-row">
             <input id="scannerDeep" type="checkbox" />
-            <span>Deep probes: add block and time-offset tax tests (6 extra simulations, slower)</span>
+            <span>Deep probes: add block and time-offset tax tests (6 extra simulations, slower) <span class="pro-badge">PRO</span></span>
           </label>
         </details>
 
@@ -118,7 +126,7 @@
       </div>
 
       <div id="scannerReport" class="scanner-report">
-        <div class="scanner-empty">Pick an Ethereum or Base preset, search by name, or paste a token address. The report shows trading safety, contract powers, maturity, top holders and liquidity health.</div>
+        <div class="scanner-empty">Pick an Ethereum, Base or BSC preset, search by name, or paste a token address. The report shows trading safety, contract powers, maturity, top holders and liquidity health.</div>
       </div>
     </div>
 
@@ -168,6 +176,48 @@
       <a href="https://x.com/TungstenFern" target="_blank" rel="noopener">@TungstenFern</a>
       &middot; Open Source
     </footer>
+  </div>
+  <div id="proModal" class="pro-modal-backdrop" hidden>
+    <div class="pro-modal-backdrop-fill" id="proModalBackdrop"></div>
+    <section class="pro-modal" id="proModalDialog" role="dialog" aria-modal="true" aria-labelledby="proModalTitle">
+      <button type="button" class="pro-modal-close" id="proModalClose" aria-label="Close Pro dialog">×</button>
+
+      <div id="proModalStepOne">
+        <div class="pro-kicker">Early access · One-time pack</div>
+        <h2 id="proModalTitle">Unlock Unlimited Deep Scans &amp; Pro Simulations — $15 One-Time Pack</h2>
+        <p class="pro-copy" id="proModalIntro">You have used all 3 free token scans. Pro unlocks unlimited scans and deep probes.</p>
+        <ul class="pro-list">
+          <li>Unlimited token scans on Ethereum, Base and BSC</li>
+          <li>Deep block and time-offset tax probes</li>
+          <li>Shareable PNG verdict cards for every token</li>
+        </ul>
+        <button type="button" class="primary pro-cta" id="proCtaButton">Get Pro Access ($15)</button>
+        <p class="pro-fineprint">No wallet connection. No card is charged in this preview. Pro is rolling out to a small group first.</p>
+      </div>
+
+      <div id="proModalStepTwo" hidden>
+        <div class="pro-kicker">Step 2 of 2 · Join the invite list</div>
+        <h2 id="proInviteTitle">Get Pro Access ($15) — join the early-access list</h2>
+        <p class="pro-copy">Pro Access is currently in early access. We're rolling out Pro accounts slowly to keep RPC speeds fast and zero-latency. Drop your X @handle or Email below if you'd like an invite + 25 bonus scans when a spot opens up—no spam, ever.</p>
+        <form id="proInviteForm" class="pro-form">
+          <label class="field-label" for="proHandleInput">Your X @handle or email</label>
+          <div class="pro-form-row">
+            <input id="proHandleInput" class="scanner-input" type="text" name="handle" autocomplete="email"
+              placeholder="@yourhandle or you@email.com" maxlength="120" required />
+            <button type="submit" class="primary" id="proInviteButton">Request Invite</button>
+          </div>
+          <p class="pro-error" id="proInviteError" role="alert" hidden></p>
+        </form>
+        <button type="button" class="pro-link" id="proInviteSkip">Not now, keep using the free scans</button>
+      </div>
+
+      <div id="proModalDone" hidden>
+        <div class="pro-done-mark" aria-hidden="true">✓</div>
+        <h2 id="proDoneTitle">You're on the list.</h2>
+        <p class="pro-copy" id="proDoneMessage">Your request is saved. We will reach out when a Pro spot opens.</p>
+        <button type="button" class="primary pro-cta" id="proDoneClose">Close</button>
+      </div>
+    </section>
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="copyAnnouncement" class="sr-only" aria-live="polite"></div>

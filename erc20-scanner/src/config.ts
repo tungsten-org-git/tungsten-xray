@@ -97,7 +97,7 @@ export interface ChainConfig {
   /** Optional holder index. A chain that is not indexed returns no rows. */
   routescanBaseUrl: string | null;
   /** Fast free index used for browser top-holder candidates on this chain. */
-  holderIndex: 'routescan' | 'blockscout';
+  holderIndex: 'routescan' | 'blockscout' | 'geckoterminal';
   /** Keyless token metadata and holder-distribution fallback. */
   geckoterminalNetwork: string | null;
 }
@@ -224,8 +224,68 @@ export const BASE: ChainConfig = {
   geckoterminalNetwork: 'base',
 };
 
+/**
+ * BNB Smart Chain mainnet. PancakeSwap is the canonical venue: V2 for most
+ * fee-on-transfer assets and V3 for concentrated liquidity. BSC has no public
+ * Blockscout instance and Routescan does not index chain 56, so holder counts
+ * come from GeckoTerminal and token age falls back to the first indexed pool.
+ * PublicNode and BNB Chain's dataseed were tested live for browser CORS and
+ * eth_call state overrides; dRPC is kept as a third failover.
+ */
+export const BSC: ChainConfig = {
+  chainId: 56,
+  name: 'BNB Smart Chain',
+  nativeSymbol: 'BNB',
+  wrappedNative: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
+  multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
+  stablecoins: [
+    { symbol: 'USDT', address: '0x55d398326f99059fF775485246999027B3197955', decimals: 18 },
+    { symbol: 'USDC', address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', decimals: 18 },
+    { symbol: 'BUSD', address: '0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56', decimals: 18 },
+  ],
+  v2: [
+    {
+      name: 'PancakeSwap V2',
+      factory: '0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73',
+      router: '0x10ED43C718714eb63d5aA57B78B54704E256024E',
+      kind: 'uniswap-v2',
+    },
+  ],
+  v3: [
+    {
+      name: 'PancakeSwap V3',
+      factory: '0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865',
+      // SmartRouter exposes the 7-field SwapRouter02 exactInputSingle selector.
+      router02: '0x13f4EA83D0bd40E75C8222255bc855a974568Dd4',
+      quoterV2: '0xB048Bbc1Ee6b733FFfCFb9e9CeF7375518e25997',
+      kind: 'uniswap-v3',
+      feeTiers: [100, 500, 2500, 10000],
+    },
+  ],
+  // Chainlink BNB/USD. The field also values the wrapped native token on every chain.
+  chainlinkEthUsd: '0x0567F2323251f0Aab15c8dFb1967E4e8A7D42aeE',
+  chainlinkDaiUsd: null,
+  rpcUrls: [
+    'https://bsc-rpc.publicnode.com',
+    'https://bsc-dataseed.binance.org',
+    'https://bsc.drpc.org',
+  ],
+  // No public Blockscout instance exists for chain 56. Contract source comes
+  // from Sourcify; holder counts come from GeckoTerminal aggregate data.
+  blockscoutBaseUrl: '',
+  explorerBaseUrl: 'https://bscscan.com',
+  explorerName: 'BscScan',
+  sourcifyBaseUrl: 'https://sourcify.dev/server',
+  etherscanApiBaseUrl: 'https://api.etherscan.io/v2/api',
+  fourbyteBaseUrl: 'https://www.4byte.directory',
+  routescanBaseUrl: null,
+  holderIndex: 'geckoterminal',
+  geckoterminalNetwork: 'bsc',
+};
+
 const CHAINS: Readonly<Record<number, ChainConfig>> = {
   1: ETHEREUM,
+  56: BSC,
   8453: BASE,
 };
 

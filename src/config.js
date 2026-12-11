@@ -57,7 +57,7 @@ export const EVM_CHAINS = {
   56: {
     name: 'BNB Smart Chain',
     sym: 'BNB',
-    rpcs: ['https://bsc-dataseed.binance.org', 'https://bsc.drpc.org', 'https://bsc-rpc.publicnode.com']
+    rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.binance.org', 'https://bsc.drpc.org']
   }
 };
 

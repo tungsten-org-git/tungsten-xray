@@ -18,12 +18,22 @@ interface GeckoTokenResponse {
   };
 }
 
+interface GeckoPoolsResponse {
+  data?: Array<{
+    attributes?: {
+      pool_created_at?: string | null;
+    };
+  }>;
+}
+
 export interface GeckoTokenInfo {
   totalHolders: number | null;
   top10Percent: number | null;
   developerAddress: Address | null;
   developerHoldingPercent: number | null;
   isHoneypot: boolean | null;
+  /** Earliest indexed pool creation time; used when no explorer creation index exists. */
+  firstPoolCreatedAt: string | null;
 }
 
 export interface GeckoTerminalClientOptions {
@@ -49,17 +59,47 @@ export class GeckoTerminalClient {
   }
 
   async getTokenInfo(network: string, address: Address): Promise<GeckoTokenInfo | null> {
-    const url =
+    const base =
       `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(network)}` +
-      `/tokens/${address}/info`;
+      `/tokens/${address}`;
     try {
-      const payload = await fetchJson<GeckoTokenResponse>(url, {
-        timeoutMs: this.timeoutMs,
-        retries: 0,
-        userAgent: this.userAgent,
-      });
-      const attributes = payload?.data?.attributes;
-      if (!attributes) return null;
+      // The info endpoint has holder breadth; the pools endpoint has the first
+      // pool date. BSC has no public creation index, so this date is the only
+      // keyless age signal for non-blue-chip tokens.
+      const [infoResult, poolsResult] = await Promise.allSettled([
+        fetchJson<GeckoTokenResponse>(`${base}/info`, {
+          timeoutMs: this.timeoutMs,
+          retries: 0,
+          userAgent: this.userAgent,
+        }),
+        fetchJson<GeckoPoolsResponse>(`${base}/pools?page=1`, {
+          timeoutMs: this.timeoutMs,
+          retries: 0,
+          userAgent: this.userAgent,
+        }),
+      ]);
+      const attributes = infoResult.status === 'fulfilled'
+        ? infoResult.value?.data?.attributes
+        : null;
+      const pools = poolsResult.status === 'fulfilled' && Array.isArray(poolsResult.value?.data)
+        ? poolsResult.value.data
+        : [];
+      const createdTimes = pools
+        .map((pool) => Date.parse(pool.attributes?.pool_created_at ?? ''))
+        .filter((time) => Number.isFinite(time));
+      const firstPoolCreatedAt = createdTimes.length > 0
+        ? new Date(Math.min(...createdTimes)).toISOString()
+        : null;
+      if (!attributes) {
+        return {
+          totalHolders: null,
+          top10Percent: null,
+          developerAddress: null,
+          developerHoldingPercent: null,
+          isHoneypot: null,
+          firstPoolCreatedAt,
+        };
+      }
       const holderCount = Number(attributes.holders?.count);
       const top10 = Number(attributes.holders?.distribution_percentage?.top_10);
       const developer = attributes.developer_address;
@@ -74,6 +114,7 @@ export class GeckoTerminalClient {
         developerHoldingPercent:
           Number.isFinite(developerPercent) && developerPercent >= 0 ? developerPercent : null,
         isHoneypot: typeof attributes.is_honeypot === 'boolean' ? attributes.is_honeypot : null,
+        firstPoolCreatedAt,
       };
     } catch (error) {
       this.logger?.debug('GeckoTerminal request failed', {

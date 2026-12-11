@@ -89,9 +89,12 @@ async function scanTokenInternal(options: ScanOptions, injectedLogger?: Logger):
       throw new Error(`Address ${address} has no contract code at block ${blockNumber}`);
     }
 
-    const blockscout = options.blockscoutUrl === ''
+    // A chain can legitimately have no Blockscout instance (BSC). An empty
+    // base URL must not create a client that fails every request.
+    const blockscoutBase = options.blockscoutUrl ?? chain.blockscoutBaseUrl;
+    const blockscout = options.blockscoutUrl === '' || !blockscoutBase
       ? null
-      : new BlockscoutClient(options.blockscoutUrl ?? chain.blockscoutBaseUrl, {
+      : new BlockscoutClient(blockscoutBase, {
           logger,
           userAgent: options.userAgent ?? 'erc20-token-scanner/1.0',
         });
@@ -164,6 +167,7 @@ async function scanTokenInternal(options: ScanOptions, injectedLogger?: Logger):
         metadata,
         creation: contract.creation,
         blockscout,
+        holderSource: chain.holderIndex === 'geckoterminal' ? 'geckoterminal' : undefined,
         knownPools: liquidity.pools.map((pool) => ({
           address: pool.address,
           label: `${pool.dex} ${pool.quoteSymbol} pool`,

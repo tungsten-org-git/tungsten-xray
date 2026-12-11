@@ -1,14 +1,14 @@
 # ERC-20 Token Security & Due Diligence Scanner
 
-A production-grade scanner for Ethereum mainnet and Base (chain ID 8453)
-ERC-20 tokens. It combines real trade simulation with static analysis and
-produces deterministic findings and a two-axis risk model in a validated JSON
-report, plus a readable terminal report, a CLI and an HTTP API. The primary
-grade covers trading and rug-pull safety; standard issuer powers are reported
-on a separate centralization axis. On Base it
-routes through Uniswap V2/V3 and Aerodrome V2 (stable and volatile) and
-Slipstream, so Base-native tokens do not appear to have zero liquidity. Run
-timestamps and durations naturally vary.
+A production-grade scanner for Ethereum mainnet, Base (chain ID 8453) and
+BNB Smart Chain (chain ID 56) ERC-20 tokens. It combines real trade simulation
+with static analysis and produces deterministic findings and a two-axis risk
+model in a validated JSON report, plus a readable terminal report, a CLI and an
+HTTP API. The primary grade covers trading and rug-pull safety; standard issuer
+powers are reported on a separate centralization axis. On Base it routes
+through Uniswap V2/V3 and Aerodrome V2 (stable and volatile) and Slipstream; on
+BSC it routes through PancakeSwap V2 and V3. A native token therefore does not
+appear to have zero liquidity. Run timestamps and durations naturally vary.
 
 The scanner answers five questions:
 
@@ -22,8 +22,8 @@ The scanner answers five questions:
 ## Requirements
 
 - Node.js 20.11 or newer (Node 24 is tested).
-- An Ethereum mainnet and/or Base JSON-RPC endpoint. The public endpoints
-  work; an archive provider gives better results at historical blocks.
+- An Ethereum, Base and/or BSC JSON-RPC endpoint. The public endpoints work;
+  an archive provider gives better results at historical blocks.
 - [Foundry](https://book.getfoundry.sh/) `anvil` for fork simulation. Without
   it the scanner falls back to atomic state override.
 
@@ -72,7 +72,7 @@ Useful flags:
 | Flag | Meaning |
 | --- | --- |
 | `--json <file>` | Write the full report. `-` prints JSON only to stdout. |
-| `--chain <id>` | Chain to scan: `1` Ethereum (default) or `8453` Base. |
+| `--chain <id>` | Chain to scan: `1` Ethereum (default), `56` BSC or `8453` Base. |
 | `--block <n>` | Pin every read to one block. |
 | `--rpc <urls>` | Comma-separated RPC endpoints; overrides the chain's `*_RPC_URLS`. |
 | `--simulation auto\|fork\|atomic\|none` | Select the simulation engine. |
@@ -137,7 +137,7 @@ curl -H "x-api-key: $SCANNER_API_KEY" \
   'http://127.0.0.1:8787/v1/scan/0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984?simulation=fork&chain=1'
 ```
 
-`GET /v1/chains` lists both chains with their native symbol and DEX families.
+`GET /v1/chains` lists all three chains with their native symbol and DEX families.
 The scan body and `GET /v1/scan/:address` accept `chainId` (or `chain`).
 
 Routes: `GET /healthz`, `GET /v1/chains`, `POST /v1/scan`,
@@ -241,6 +241,11 @@ fallback.
   the token-contract escrow case.
 - Base metadata: Sourcify (8453), Base Blockscout, optional Basescan, and
   GeckoTerminal for total holder counts and creator fallback.
+- BSC metadata: Sourcify (56) for source and ABI, BscScan links, and
+  GeckoTerminal for holder breadth and the first indexed pool date. BSC has no
+  public Blockscout instance and Routescan does not index chain 56, so holder
+  addresses are not enumerated; known pool, burn and owner balances are still
+  read on-chain and labelled as partial coverage.
 
 ## Tests
 
@@ -248,7 +253,7 @@ fallback.
 npm run typecheck                    # tsc, no emit
 npm run lint                         # ESLint, zero warnings
 npm test                             # all offline tests (starts a local Anvil)
-npm run test:unit                    # parser, two-axis scoring, math, bytecode
+npm run test:unit                    # parser, two-axis scoring, math, bytecode, web helpers
 npm run test:fork                    # simulation integration tests
 LIVE_SCAN=1 npm run test:live        # mainnet USDC, UNI and PEPE benchmarks
 ```
@@ -266,13 +271,40 @@ blacklist, a maximum-transaction limit, a token that silently ignores approve,
 a fake renouncement and a clean token for false-positive control. Blue-chip
 coverage checks USDC on Ethereum and Base (SAFE / grade A, verified badge,
 separate admin powers, MATURE stability) and a fake USDC symbol at a
-non-canonical address, which gets no override.
+non-canonical address, which gets no override. The web suite covers the 3-scan
+quota, Deep Probes gating, Web3Forms payloads, the 2x PNG card model and the BSC
+chain/PancakeSwap/blue-chip registry.
+
+## Browser UI
+
+The static site in the repository root (`index.html`, `src/`, `assets/scanner.js`)
+adds three product features on top of the scanner:
+
+- **Free scan quota.** Three completed unique contract scans are allowed in
+  `localStorage`. Invalid input and a repeat scan of an already-counted token do
+  not use a slot. The fourth new token, and the Deep Probes toggle, open a
+  two-step Pro intent modal. Step 1 records `pro_intent_click`; Step 2 collects
+  an X handle or email and records `pro_invite_request`.
+- **Web3Forms delivery.** The modal POSTs JSON to
+  `https://api.web3forms.com/submit`. Set `VITE_WEB3FORMS_ACCESS_KEY` in a Vite
+  build, `window.BLOCKCHAIN_XRAY_CONFIG.web3formsAccessKey`, or a
+  `<meta name="web3forms-access-key">` tag at deploy time. No key is committed.
+  With no key, or on any network error, the event is stored in
+  `xray:paywall-events:v1` and the modal never shows an error.
+- **Share card.** `Download card` renders a 2x, 600x760 PNG receipt with the
+  token, chain, verdict, grade, score, buy/sell/transfer tax, honeypot, top-10
+  share, contract powers, liquidity and maturity. `Copy image` writes the PNG to
+  the clipboard where `ClipboardItem` is available. Only text and vector shapes
+  are drawn, so the canvas is never tainted.
+- **Auto-scan.** Selecting a search result starts the scan. Pasting or typing a
+  complete 42-character EVM address starts a scan after 250 ms; the
+  `Scan token` button still forces a manual re-scan.
 
 ## Architecture
 
 ```text
 src/
-  config.ts     declarative chain registry: Ethereum and Base
+  config.ts     declarative chain registry: Ethereum, BSC and Base
   rpc.ts        JSON-RPC pool: retries, failover, rate limiting, batching
   evm/          bytecode, selectors, ABI normalisation, proxy detection
   indexers/     Blockscout, Sourcify, Etherscan v2, 4byte
@@ -305,14 +337,22 @@ Blockscout, Sourcify, Routescan, a per-chain holder index (`routescan` or
   USDC `0x8335…2913`, USDbC, official Uniswap V2/V3, Aerodrome V2
   (volatile/stable) and Slipstream. USDC is the preferred quote; WETH is the
   native-wrapped fallback.
+- **BNB Smart Chain (56):** WBNB `0xbb4C…095c`, Multicall3 `0xcA11…CA11`,
+  USDT, USDC and BUSD (all 18 decimals), PancakeSwap V2 factory/router and
+  PancakeSwap V3 factory/SmartRouter/QuoterV2 with fee tiers 100, 500, 2500 and
+  10000. PancakeSwap V2 sells use the fee-on-transfer router variant. PublicNode
+  is primary, Binance's dataseed is the first failover and dRPC is third.
 
 The blue-chip registry in `src/bluechip.ts` covers USDC, USDT, DAI, WETH,
-WBTC, UNI, LINK, AAVE and PEPE on Ethereum, and USDC, USDbC, WETH, cbETH,
-AERO and BRETT on Base. A symbol is never enough: only the exact checksummed
-contract address on the matching chain matches.
+WBTC, UNI, LINK, AAVE and PEPE on Ethereum; USDC, USDbC, WETH, cbETH, AERO and
+BRETT on Base; and WBNB, USDT, USDC and CAKE on BSC. A symbol is never enough:
+only the exact checksummed contract address on the matching chain matches. A
+canonical wrapped native token is exempt from a failed-simulation anomaly
+because it is the quote asset on every route; its redemption is `withdraw()`, not
+a DEX trade.
 
-Adding Arbitrum or BSC is a new `ChainConfig` entry plus a DEX family only when
-that chain has a custom pool interface. Analysis, scoring, the CLI, API and
+Adding Arbitrum or Polygon is a new `ChainConfig` entry plus a DEX family only
+when that chain has a custom pool interface. Analysis, scoring, the CLI, API and
 browser code read the registry; no chain-specific address is embedded in them.
 RPC defaults are chain-aware: `ETH_RPC_URLS` and `BASE_RPC_URLS` override the
 built-in pools.
@@ -321,7 +361,12 @@ built-in pools.
 
 - Holder coverage uses up to 50 indexed addresses: Blockscout on Base and
   Routescan on Ethereum. Every balance is re-read on-chain. Smaller holders are
-  not enumerated.
+  not enumerated. BSC has no public holder-address index, so only GeckoTerminal
+  aggregate breadth and on-chain pool, burn and owner balances are shown.
+- BSC token age falls back to the first indexed GeckoTerminal pool when the
+  creation block is unavailable. Canonical BSC blue chips use their known
+  launch date. There is no public Blockscout or Routescan deployment for
+  chain 56.
 - When the holder page is unavailable, the browser and CLI fall back to
   GeckoTerminal aggregate top-10 and holder-count data. The report labels it as
   `geckoterminal`; it cannot tag individual pools, lockers or burns.

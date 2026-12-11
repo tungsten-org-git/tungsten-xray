@@ -1,6 +1,7 @@
 /** Rendering for the Token Analysis report and its live partial view. */
 
 import { copyButton, copyKindButton } from './clipboard.js';
+import { canCopyImage } from './share-card.js';
 import {
   durationText,
   lpHealth,
@@ -81,12 +82,16 @@ function capabilityLabels(keys) {
   return (keys || []).map(key => CAPABILITY_LABELS[key] || key);
 }
 
+const CHAIN_PILLS = { 1: 'ETHEREUM', 56: 'BSC', 8453: 'BASE' };
+const CHAIN_SLUGS = { 1: 'ethereum', 56: 'bsc', 8453: 'base' };
+const EXPLORER_NAMES = { 1: 'Etherscan', 56: 'BscScan', 8453: 'Basescan' };
+
 function shareUrl(report) {
   try {
     const url = new URL(location.href);
     const params = new URLSearchParams();
     params.set('tab', 'scanner');
-    params.set('chain', Number(report.chainId) === 8453 ? 'base' : 'ethereum');
+    params.set('chain', CHAIN_SLUGS[Number(report.chainId)] || 'ethereum');
     params.set('token', report.token.address);
     url.search = params.toString();
     url.hash = '';
@@ -221,7 +226,9 @@ let livePartialState = {};
 let livePartialVisible = false;
 
 function explorerBase(chainId) {
-  return Number(chainId) === 8453 ? 'https://basescan.org' : 'https://etherscan.io';
+  if (Number(chainId) === 8453) return 'https://basescan.org';
+  if (Number(chainId) === 56) return 'https://bscscan.com';
+  return 'https://etherscan.io';
 }
 
 function blockscoutBase(chainId) {
@@ -241,7 +248,7 @@ function tokenExplorerLinks(report) {
   const address = report.token.address;
   const main = '<a class="accent-link" target="_blank" rel="noopener" href="'
     + explorerBase(report.chainId) + '/token/' + encodeURIComponent(address) + '">'
-    + text(Number(report.chainId) === 8453 ? 'Basescan' : 'Etherscan') + ' ↗</a>';
+    + text(EXPLORER_NAMES[Number(report.chainId)] || 'Explorer') + ' ↗</a>';
   if (Number(report.chainId) !== 8453) return main;
   return main + '<span class="link-sep">·</span>'
     + '<a class="accent-link" target="_blank" rel="noopener" href="'
@@ -361,6 +368,11 @@ function summaryText(report) {
   ].filter(Boolean).join('\n');
 }
 
+/** The latest completed report, used by the share-card buttons. */
+export function getCurrentReport() {
+  return currentReport;
+}
+
 /** Resolve the payload for the report-level copy controls. */
 export function copyPayload(kind) {
   if (!currentReport) return '';
@@ -427,7 +439,8 @@ export function renderReport(report) {
     '<section class="scan-hero grade-' + text(grade.toLowerCase()) + '">',
     '<div class="grade-badge">' + text(grade) + '</div>',
     '<div class="scan-hero-main">',
-    '<div class="scan-token-name">' + text(name) + '<span>' + text(symbol) + '</span>'
+    '<div class="scan-token-name"><span class="report-chain-pill">' + text(CHAIN_PILLS[Number(report.chainId)] || 'CHAIN ' + report.chainId) + '</span>'
+      + text(name) + '<span>' + text(symbol) + '</span>'
       + (report.blueChip ? '<span class="blue-chip-badge">Verified Blue-Chip Asset</span>' : '') + '</div>',
     '<div class="scan-token-address">' + addressLink(report.token.address, 'token contract address', report.chainId)
       + '<span class="token-explorers">' + tokenExplorerLinks(report) + '</span></div>',
@@ -439,9 +452,15 @@ export function renderReport(report) {
     '</section>',
     blueChipNote(report),
     '<div class="report-actions">'
-      + '<span class="muted-note">Copy this report</span>'
+      + '<span class="muted-note">Share this report</span>'
       + copyKindButton('share', 'Copy a share link that opens this scan', 'Copy share link')
       + copyKindButton('summary', 'Copy plain-English summary', 'Copy summary')
+      + '<button type="button" class="copy-btn card-action" data-share-card="download"'
+      + ' aria-label="Download this verdict as a PNG card" title="Download this verdict as a PNG card">Download card</button>'
+      + (canCopyImage()
+        ? '<button type="button" class="copy-btn card-action" data-share-card="copy"'
+          + ' aria-label="Copy this verdict card as an image" title="Copy this verdict card as an image">Copy image</button>'
+        : '')
       + copyKindButton('json', 'Copy full JSON report', 'Copy JSON')
       + '</div>',
     '<div class="scan-summary card"><h3>Plain-English summary</h3><ul>'

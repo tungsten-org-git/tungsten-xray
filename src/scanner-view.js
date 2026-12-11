@@ -1,8 +1,11 @@
 /** Contract / Token Analysis tab: search, scan orchestration and form events. */
 
 import { copyFromButton } from './clipboard.js';
-import { setTab } from './dom.js';
-import { copyPayload, renderLivePartial, renderReport, resetLivePartial } from './scanner-report.js';
+import { setTab, toast } from './dom.js';
+import { openProModal, wireProModal } from './pro-modal.js';
+import { evaluateDeepProbe, evaluateScan, recordCompletedScan } from './pro-gate.js';
+import { canCopyImage, copyShareCard, downloadShareCard } from './share-card.js';
+import { copyPayload, getCurrentReport, renderLivePartial, renderReport, resetLivePartial } from './scanner-report.js';
 import { durationText, shortAddress, text, usd } from './scanner-format.js';
 import { isEvmAddress, loadTokenList, searchChainLabel, searchTokens } from './token-search.js';
 
@@ -15,6 +18,16 @@ const CHAINS = {
       USDC: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
       UNI: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984',
       PEPE: '0x6982508145454Ce325dDbE47a25d4ec3d2311933'
+    }
+  },
+  56: {
+    label: 'BNB Smart Chain',
+    rpcs: 'https://bsc-rpc.publicnode.com,https://bsc-dataseed.binance.org,https://bsc.drpc.org',
+    placeholder: 'CAKE, USDT, WBNB, or 0x…',
+    presets: {
+      USDT: '0x55d398326f99059fF775485246999027B3197955',
+      CAKE: '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82',
+      WBNB: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c'
     }
   },
   8453: {
@@ -41,16 +54,23 @@ let suggestionIndex = -1;
 let activeScanAddress = '';
 let activeChain = 1;
 let scanGeneration = 0;
+let autoScanTimer = null;
+let lastAutoScanValue = '';
 
-const CHAIN_SLUGS = { 1: 'ethereum', 8453: 'base' };
+const CHAIN_SLUGS = { 1: 'ethereum', 56: 'bsc', 8453: 'base' };
 
 const $ = id => document.getElementById(id);
 
 function chainIdFromSlug(value) {
   const normalized = String(value || '').toLowerCase();
   if (normalized === 'base' || normalized === '8453') return 8453;
+  if (normalized === 'bsc' || normalized === 'bnb' || normalized === '56') return 56;
   if (normalized === 'ethereum' || normalized === 'eth' || normalized === '1') return 1;
   return null;
+}
+
+function chainSlug(chainId) {
+  return CHAIN_SLUGS[chainId] || 'ethereum';
 }
 
 function syncScannerUrl(options = {}) {
@@ -103,7 +123,8 @@ function readScannerUrl() {
 }
 
 function emptyText(chain) {
-  return 'Pick ' + (chain.label === 'Ethereum' ? 'an' : 'a') + ' ' + chain.label
+  const article = /^[aeiou]/i.test(chain.label) ? 'an' : 'a';
+  return 'Pick ' + article + ' ' + chain.label
     + ' preset, search by name, or paste a token address. The report shows trading safety, contract powers, top holders and liquidity health.';
 }
 
@@ -222,7 +243,7 @@ function openSuggestions(items, query) {
     panel.innerHTML = '<div class="suggestions-head" role="presentation"><span>' + text(label) + ' tokens</span>'
       + '<span>' + items.length + ' match' + (items.length === 1 ? '' : 'es') + '</span></div>'
       + items.map((item, index) => suggestionMarkup(item, index)).join('')
-      + '<div class="suggestions-foot" role="presentation">DexScreener (chain: ' + text(label.toLowerCase()) + ') + Uniswap token list. Verify the contract before you trade.</div>';
+      + '<div class="suggestions-foot" role="presentation">DexScreener (chain: ' + text(label.toLowerCase()) + ') + listed and curated token data. Verify the contract before you trade.</div>';
   }
 
   panel.hidden = false;
@@ -253,6 +274,9 @@ function selectSuggestion(index) {
   const input = $('scannerAddress');
   if (!item || !input) return;
   input.value = item.address;
+  // A programmatic selection is a new scan context; allow the next paste of
+  // any address, including a previous one, to auto-scan again.
+  lastAutoScanValue = '';
   closeSuggestions();
   runScan().catch(error => showError(error && error.message ? error.message : String(error)));
 }
@@ -300,6 +324,67 @@ function scheduleSearch(options = {}) {
   }
 }
 
+/**
+ * A complete EVM address starts a scan after 250 ms. Partial input, an address
+ * that was just scanned, and a scan that is already running do nothing.
+ */
+function scheduleAutoScan() {
+  const input = $('scannerAddress');
+  if (!input) return;
+  const value = input.value.trim();
+  clearTimeout(autoScanTimer);
+  if (!isEvmAddress(value)) {
+    lastAutoScanValue = '';
+    return;
+  }
+  if (value.toLowerCase() === lastAutoScanValue) return;
+  autoScanTimer = setTimeout(() => {
+    const current = $('scannerAddress')?.value.trim() || '';
+    if (!isEvmAddress(current) || current.toLowerCase() === lastAutoScanValue) return;
+    if (running) return;
+    lastAutoScanValue = current.toLowerCase();
+    closeSuggestions();
+    runScan().catch(error => showError(error && error.message ? error.message : String(error)));
+  }, 250);
+}
+
+function restoreCardButton(button, label, delay = 1900) {
+  if (!button) return;
+  if (!button.dataset.cardOriginalLabel) button.dataset.cardOriginalLabel = button.textContent;
+  button.textContent = label;
+  setTimeout(() => {
+    button.textContent = button.dataset.cardOriginalLabel || 'Share card';
+  }, delay);
+}
+
+async function handleShareCard(kind, button) {
+  const report = getCurrentReport();
+  if (!report) {
+    toast('Run a token scan first. The share card needs a completed report.');
+    return;
+  }
+  if (kind === 'copy' && !canCopyImage()) {
+    toast('Copy image is not supported in this browser. Use Download Card instead.');
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    if (kind === 'copy') {
+      await copyShareCard(report);
+      restoreCardButton(button, 'Image copied!');
+    } else {
+      if (button) button.textContent = 'Rendering…';
+      await downloadShareCard(report);
+      restoreCardButton(button, 'Card saved!');
+    }
+  } catch (error) {
+    restoreCardButton(button, 'Failed — retry');
+    toast(error && error.message ? error.message : 'The share card could not be created.');
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 async function runScan() {
   if (running) return;
   const addressInput = $('scannerAddress');
@@ -316,7 +401,6 @@ async function runScan() {
     addressInput.focus();
     return;
   }
-  syncScannerUrl({ chainId: activeChainId, token: address });
 
   const chain = CHAINS[activeChainId] || CHAINS[1];
   const rpcUrls = String(rpcInput ? rpcInput.value : '')
@@ -331,6 +415,22 @@ async function runScan() {
     return;
   }
 
+  if (deepInput && deepInput.checked && !evaluateDeepProbe().allowed) {
+    clearError();
+    showError('Deep probes are part of Pro. Turn the toggle off to run a standard scan, or request an invite.');
+    openProModal({ reason: 'deep', chain: chainSlug(activeChainId), token: address });
+    return;
+  }
+
+  const scanAccess = evaluateScan(undefined, chainSlug(activeChainId), address);
+  if (!scanAccess.allowed) {
+    clearError();
+    openProModal({ reason: 'scan', chain: chainSlug(activeChainId), token: address });
+    return;
+  }
+
+  // Only a scan that is allowed to start may change the shareable URL.
+  syncScannerUrl({ chainId: activeChainId, token: address });
   running = true;
   scanGeneration += 1;
   const generation = scanGeneration;
@@ -361,6 +461,8 @@ async function runScan() {
     if (generation !== scanGeneration) return;
     setStatus('Scan finished in ' + durationText(result.durationMs) + '.', false);
     renderReport(result.report);
+    // Only a completed report uses one of the free scans.
+    recordCompletedScan(undefined, chainSlug(activeChain), activeScanAddress);
   } catch (error) {
     if (generation !== scanGeneration) return;
     setStatus('', false);
@@ -380,6 +482,22 @@ export function wireScanner() {
   const addressInput = $('scannerAddress');
   const panel = $('scannerSuggestions');
   if (!scanButton || !addressInput) return;
+
+  wireProModal();
+
+  const deepInput = $('scannerDeep');
+  deepInput?.addEventListener('change', () => {
+    if (!deepInput.checked) return;
+    const access = evaluateDeepProbe();
+    if (access.allowed) return;
+    // The modal owns the upgrade path, so the checkbox must snap back.
+    deepInput.checked = false;
+    openProModal({
+      reason: 'deep',
+      chain: chainSlug(activeChainId),
+      token: addressInput.value.trim()
+    });
+  });
 
   document.querySelectorAll('.tab[data-tab="scanner"]').forEach(tab => {
     tab.addEventListener('click', warmScanner);
@@ -407,7 +525,10 @@ export function wireScanner() {
     runScan().catch(error => showError(error && error.message ? error.message : String(error)));
   });
 
-  addressInput.addEventListener('input', () => scheduleSearch());
+  addressInput.addEventListener('input', () => {
+    scheduleSearch();
+    scheduleAutoScan();
+  });
   addressInput.addEventListener('focus', () => {
     const query = addressInput.value.trim();
     if (panel && panel.hidden && !isEvmAddress(query) && query.length >= 2) {
@@ -463,6 +584,11 @@ export function wireScanner() {
   const reportTarget = $('scannerReport');
   if (reportTarget) {
     reportTarget.addEventListener('click', event => {
+      const cardButton = event.target.closest('[data-share-card]');
+      if (cardButton) {
+        handleShareCard(cardButton.dataset.shareCard, cardButton).catch(() => {});
+        return;
+      }
       const button = event.target.closest('[data-copy-value], [data-copy-kind]');
       if (button) copyFromButton(button, copyPayload).catch(() => {});
     });
@@ -473,6 +599,7 @@ export function wireScanner() {
       const preset = CHAINS[activeChainId].presets[button.dataset.preset];
       if (!preset) return;
       addressInput.value = preset;
+      lastAutoScanValue = '';
       closeSuggestions();
       runScan().catch(error => showError(error && error.message ? error.message : String(error)));
     });
@@ -497,6 +624,8 @@ function setChain(chainId, options = {}) {
   if (changed) {
     // Stop an in-flight scan and remove the old chain's report immediately.
     clearTimeout(searchTimer);
+    clearTimeout(autoScanTimer);
+    lastAutoScanValue = '';
     searchController?.abort();
     searchRequest += 1;
     scanGeneration += 1;

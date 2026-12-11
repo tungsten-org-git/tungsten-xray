@@ -161,29 +161,36 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     const blockTimestamp = Number(BigInt(block.timestamp));
     emitPartial({ stage: 'metadata', blockNumber, metadata: initialMetadata });
 
-    const blockscout = new BlockscoutClient(chain.blockscoutBaseUrl, {
-      logger,
-      timeoutMs: 8_000,
-      retries: 0,
-      userAgent: USER_AGENT,
-    });
+    // BSC has no public Blockscout instance. Source then comes from Sourcify
+    // and holder breadth from GeckoTerminal aggregate data.
+    const blockscout = chain.blockscoutBaseUrl
+      ? new BlockscoutClient(chain.blockscoutBaseUrl, {
+          logger,
+          timeoutMs: 8_000,
+          retries: 0,
+          userAgent: USER_AGENT,
+        })
+      : null;
     // Routescan's public index is fast on Ethereum. It does not return holder
     // rows on Base, where Blockscout normally does and supplies real tags. Pick
     // the chain's working index and start it before source analysis; every
     // balance is still re-read from the contract below.
     const useBlockscoutHolders = chain.holderIndex === 'blockscout';
-    const routescan = useBlockscoutHolders
-      ? null
-      : new RoutescanClient({
+    const useRoutescanHolders = chain.holderIndex === 'routescan';
+    const routescan = useRoutescanHolders
+      ? new RoutescanClient({
           chainId: chain.chainId,
           baseUrl: chain.routescanBaseUrl ?? undefined,
           timeoutMs: 3_000,
           logger,
           userAgent: USER_AGENT,
-        });
-    const indexedHoldersPromise = useBlockscoutHolders
+        })
+      : null;
+    const indexedHoldersPromise = useBlockscoutHolders && blockscout
       ? blockscout.getTokenHolders(address, 1).catch(() => [])
-      : routescan!.getTokenHolders(address, 50).catch(() => []);
+      : routescan
+        ? routescan.getTokenHolders(address, 50).catch(() => [])
+        : Promise.resolve([]);
     const gecko = chain.geckoterminalNetwork
       ? new GeckoTerminalClient({ timeoutMs: 3_000, logger, userAgent: USER_AGENT })
       : null;
@@ -204,14 +211,16 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     const contractStarted = Date.now();
     // One extra Blockscout request gives the token age without the expensive
     // log scan that the CLI uses. It runs in parallel with contract analysis.
-    const creatorPromise = withTimeout(
-      blockscout.getAddress(address).then(async (info) => {
-        if (!info?.creation_transaction_hash) return { info, tx: null };
-        const tx = await withTimeout(blockscout.getTransaction(info.creation_transaction_hash), 1_500).catch(() => null);
-        return { info, tx };
-      }),
-      2_500,
-    ).catch(() => null);
+    const creatorPromise = blockscout
+      ? withTimeout(
+          blockscout.getAddress(address).then(async (info) => {
+            if (!info?.creation_transaction_hash) return { info, tx: null };
+            const tx = await withTimeout(blockscout.getTransaction(info.creation_transaction_hash), 1_500).catch(() => null);
+            return { info, tx };
+          }),
+          2_500,
+        ).catch(() => null)
+      : Promise.resolve(null);
     const contractPromise = analyzeContract({
       rpc,
       chain,
@@ -296,6 +305,15 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
         'Creator came from GeckoTerminal developer metadata; deployer history and token age were skipped in browser mode.',
       );
     }
+    if (contract.creation.blockNumber === null && contract.creation.tokenAgeDays === null && geckoInfo?.firstPoolCreatedAt) {
+      const firstPoolTime = Date.parse(geckoInfo.firstPoolCreatedAt);
+      if (Number.isFinite(firstPoolTime)) {
+        contract.creation.tokenAgeDays = Math.max(0, Math.floor((blockTimestamp - firstPoolTime / 1000) / 86_400));
+        contract.creation.notes.push(
+          'Token age came from the first indexed GeckoTerminal pool, not from the contract creation block.',
+        );
+      }
+    }
     const state = contractResult.state;
 
     progress('Reading the top holders…');
@@ -310,7 +328,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
       creation: contract.creation,
       blockscout,
       prefetchedHolders: indexedHolders,
-      holderSource: useBlockscoutHolders ? 'blockscout' : 'routescan',
+      holderSource: useBlockscoutHolders ? 'blockscout' : useRoutescanHolders ? 'routescan' : 'geckoterminal',
       skipTokenSummary: true,
       knownPools: liquidity.pools.map((pool) => ({
         address: pool.address,
@@ -346,9 +364,16 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     const limitations = [
       'Browser scan: trades use a single eth_call with state overrides, not an Anvil fork with signed transactions.',
       'Deployer history and token-age analysis were skipped in this browser scan; the creator address, when available, comes from Blockscout metadata.',
-      'Top holder addresses come from Routescan or Blockscout; every balance is re-read from the token contract at the pinned block.',
+      blockscout
+        ? 'Top holder addresses come from Routescan or Blockscout; every balance is re-read from the token contract at the pinned block.'
+        : 'No public holder-address index is available on BNB Smart Chain; holder count and top-10 distribution come from GeckoTerminal, and known pool, burn and owner balances are read on-chain.',
       'When a holder API is unavailable, holder count and top-10 distribution come from GeckoTerminal and are labelled as indexed aggregate data.',
     ];
+    if (!blockscout) {
+      limitations.push(
+        'Token age falls back to the first indexed DEX pool when the creation block is unavailable; the report labels that fallback.',
+      );
+    }
     if (!deepProbes) limitations.push('Deep block- and time-based tax probes were not run in this scan.');
 
     const durationMs = Date.now() - started;
@@ -365,7 +390,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
         durationMs,
         dataSources: {
           rpc: rpc.endpointLabels,
-          blockscout: blockscout.endpoint,
+          blockscout: blockscout?.endpoint ?? null,
           sourcify: sourcify.endpoint,
           etherscan: false,
         },

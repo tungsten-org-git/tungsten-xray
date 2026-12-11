@@ -23,7 +23,7 @@ export interface HolderAnalysisInputs {
   blockscout: BlockscoutClient | null;
   /** Holder addresses already fetched by a fast indexer such as Routescan. */
   prefetchedHolders?: BlockscoutHolderItem[];
-  holderSource?: 'blockscout' | 'routescan';
+  holderSource?: 'blockscout' | 'routescan' | 'geckoterminal';
   /** Browser scans only need the indexed page count, not a second token call. */
   skipTokenSummary?: boolean;
   knownPools: KnownPoolLabel[];
@@ -93,8 +93,14 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
 
   if (candidates.length === 0) {
     if (inputs.useLogFallback === false) {
-      const sourceName = inputs.holderSource === 'routescan' ? 'Routescan' : 'Blockscout';
-      limitations.push(`The ${sourceName} holder lookup returned no rows; the on-chain transfer-log fallback was skipped in browser mode.`);
+      if (inputs.holderSource === 'geckoterminal') {
+        limitations.push(
+          'No holder-address index is available for this chain; only the indexed aggregate distribution and on-chain pool, burn and owner balances are shown.',
+        );
+      } else {
+        const sourceName = inputs.holderSource === 'routescan' ? 'Routescan' : 'Blockscout';
+        limitations.push(`The ${sourceName} holder lookup returned no rows; the on-chain transfer-log fallback was skipped in browser mode.`);
+      }
       source = inputs.aggregateHolders ? 'geckoterminal' : 'none';
       coverage = inputs.aggregateHolders ? 'partial' : 'unavailable';
       if (!inputs.aggregateHolders) return emptyHolders(totalSupply, limitations);

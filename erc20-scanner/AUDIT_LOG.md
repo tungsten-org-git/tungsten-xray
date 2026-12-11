@@ -413,3 +413,83 @@ confirmed by a command, not by reading code alone.
 - Checks: `npm run typecheck`, `npm run lint` and `npm run build:web` pass;
   `npm test` is 119 passed and 5 live-only skipped; the focused Base plus
   routing suite is 26/26.
+
+### 16. Tier 1 monetization, share card and auto-scan
+
+- Added the browser-only Pro gate in `src/pro-gate.js` and the two-step dialog
+  in `src/pro-modal.js`. Three completed unique scans are allowed per browser;
+  the scan key is `chain:address` in `xray:free-scans:v1`. A scan is recorded
+  only after a report renders. Invalid input and a repeat of an already-counted
+  token never consume a slot. The fourth new token and the Deep Probes toggle
+  open Step 1; `Get Pro Access ($15)` records `pro_intent_click` and switches to
+  Step 2 without waiting for the network.
+- Step 2 shows the requested early-access copy, accepts an X handle or email,
+  records `pro_invite_request`, stores `xray:pro-invite:v1` and a handle, and
+  shows a confirmation. A later click opens the confirmation instead of nagging.
+  `submitWeb3Forms` posts to `https://api.web3forms.com/submit` with the access
+  key when one is configured, and otherwise logs the event locally. It never
+  throws and never shows a delivery error.
+- Added `src/share-card.js`: a pure model plus a canvas painter for a 2x
+  600x760 PNG receipt. It draws the token, symbol, short address, chain pill,
+  blue-chip badge, verdict, grade, 0-100 score, buy/sell/transfer tax, honeypot,
+  top-10 share, contract powers, liquidity health, maturity and the exact footer
+  watermark. No images or external fonts are used, so the canvas is not tainted.
+  `Download card` and `Copy image` sit beside the existing copy controls.
+  Copy uses `ClipboardItem` when supported.
+- Auto-scan: a search result scans on selection; a complete 42-character EVM
+  address scans after 250 ms. The manual button remains. Programmatic preset and
+  search selections reset the auto-scan marker so a later paste of a previous
+  address still works.
+- The chain-switch handler now also cancels the auto-scan timer and clears the
+  marker. A gated scan no longer changes `?token=` before a scan is allowed.
+- Tests: `tests/unit/web.test.js` covers the 3-scan limit, free repeats, invalid
+  input, chain isolation, Deep Probes gating, invite state, both Web3Forms
+  payloads, the local fallback, the canvas model/painter, filename safety and
+  the BSC search list.
+
+### 17. BNB Smart Chain (56), PancakeSwap and the wrapped-native fix
+
+- Added `BSC` to `src/config.ts`: WBNB, USDT/USDC/BUSD (18 decimals),
+  PancakeSwap V2 factory/router, PancakeSwap V3 factory/SmartRouter/QuoterV2
+  with fee tiers 100/500/2500/10000, Chainlink BNB/USD and BscScan.
+  `SUPPORTED_CHAIN_IDS` is now `[1, 56, 8453]`.
+- PublicNode BSC and Binance's dataseed both allowed CORS and state overrides in
+  live probes; dRPC is the third endpoint. `BSC_RPC_URLS` and `BSC_RPC_URL`
+  override them. The V3 Quoter is `0xB048…5997` (the older `0x78D7…B204` has no
+  code on BSC); SmartRouter bytecode contains the 7-field
+  `exactInputSingle` selector used by the swap encoder.
+- BSC has no public Blockscout instance (`bsc.blockscout.com` and
+  `bnb.blockscout.com` return 404) and Routescan rejects chain 56. The registry
+  therefore uses `holderIndex: 'geckoterminal'`. Sourcify supplies source/ABI,
+  GeckoTerminal supplies holder count and the first indexed pool date, and every
+  pool, burn and owner balance is still read from the chain. The report labels
+  holder coverage as partial.
+- Added canonical BSC blue chips WBNB, USDT, USDC and CAKE, BSC presets and
+  curated search rows, `chain=bsc` URL sync, BscScan links and the BSC report
+  pill. The token search filters DexScreener on `bsc` and only returns BSC rows.
+- Fixed two false positives exposed by WBNB: a public wrapper `deposit()` is now
+  treated as self-service, not an unguarded balance rewrite; and the wrapped
+  native token skips the DEX lifecycle because it is the quote asset on every
+  route. Its `withdraw()` redemption is not a DEX trade. The blue-chip anomaly
+  test exempts only the chain's wrapped native, so a non-wrapper blue chip with
+  no completed simulation still refuses the SAFE / A override.
+- Live CLI: BSC USDT SAFE / A, 1/100, 0.00% buy/sell/transfer, Honeypot No,
+  15 pools, $82.07M, 86.6M indexed holders, MATURE 91. BSC CAKE SAFE / A, 8/100,
+  completed lifecycle, 20 pools, $18.31M, MATURE 95. Both finished in under 10 s.
+- Live browser, signed preview, 1280 and 390 widths: BSC USDT SAFE / A 1/100 in
+  3.5 s with the verified badge and `?tab=scanner&chain=bsc&token=…`; CAKE
+  SAFE / A 1/100 in 2.2-2.5 s; WBNB SAFE / A 0/100 after the wrapped-native fix
+  (no critical findings). Ethereum USDC SAFE / A 0/100 and Base USDC SAFE / A
+  1/100 still completed with 0.00% tax.
+- Share cards downloaded at 1200x1520 for BSC USDT and CAKE. The CAKE card was
+  inspected: token, BSC pill, blue-chip badge, SAFE, A, score, all taxes,
+  honeypot, top-10 0.04%, powers, `$18.34M · 20 pools · LP open`, MATURE and the
+  watermark are legible. No tainted-canvas error. `Copy image` wrote an
+  `image/png` `ClipboardItem` and the button showed `Image copied!`.
+- Quota in the live page: after three real scans, a fourth BSC token left the
+  old report in place, changed no scan count and opened Step 1; Step 1 switched
+  to Step 2 with the exact early-access copy. A repeat CAKE scan still worked
+  for free. At 390 px the dialog was 366 px wide, the form stacked, there was no
+  horizontal overflow, and Step 1/Step 2 both fit.
+- Checks: `npm run typecheck`, `npm run lint`, `npm test` and
+  `npm run build:web` pass. The full suite is 153 passed and 5 live-only skipped.

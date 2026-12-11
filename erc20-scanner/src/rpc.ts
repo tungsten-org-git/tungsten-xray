@@ -159,6 +159,7 @@ function isBrowser(): boolean {
 /** Per-chain environment override, for example BASE_RPC_URLS for chain 8453. */
 const RPC_ENV_KEYS: Readonly<Record<number, readonly string[]>> = {
   1: ['ETH_RPC_URLS', 'ETH_RPC_URL'],
+  56: ['BSC_RPC_URLS', 'BSC_RPC_URL'],
   8453: ['BASE_RPC_URLS', 'BASE_RPC_URL'],
 };
 

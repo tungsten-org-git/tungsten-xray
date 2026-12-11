@@ -159,8 +159,48 @@ const BASE_ASSETS: readonly BlueChipAsset[] = [
   },
 ];
 
+const BSC_ASSETS: readonly BlueChipAsset[] = [
+  {
+    chainId: 56,
+    address: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
+    name: 'Wrapped BNB',
+    symbol: 'WBNB',
+    category: 'Wrapped asset',
+    note: 'Verified canonical wrapped BNB. Mint and burn follow deposits, with no admin freeze and no trading tax.',
+    launchedAt: '2020-09-01',
+  },
+  {
+    chainId: 56,
+    address: '0x55d398326f99059fF775485246999027B3197955',
+    name: 'Binance-Peg BSC-USD',
+    symbol: 'USDT',
+    category: 'Stablecoin',
+    note: 'Verified Binance-Peg stablecoin. The issuer keeps standard mint and freeze controls, but there are zero trading taxes.',
+    launchedAt: '2020-09-01',
+  },
+  {
+    chainId: 56,
+    address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
+    name: 'Binance-Peg USD Coin',
+    symbol: 'USDC',
+    category: 'Stablecoin',
+    note: 'Verified Binance-Peg stablecoin. The issuer keeps standard mint and freeze controls, but there are zero trading taxes.',
+    launchedAt: '2021-04-01',
+  },
+  {
+    chainId: 56,
+    address: '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82',
+    name: 'PancakeSwap Token',
+    symbol: 'CAKE',
+    category: 'Governance',
+    note: 'Verified PancakeSwap governance token. Mint and farming controls exist, and transfers include a small deflationary burn.',
+    launchedAt: '2020-09-01',
+  },
+];
+
 export const BLUE_CHIP_ASSETS: Readonly<Record<number, readonly BlueChipAsset[]>> = {
   1: ETHEREUM_ASSETS,
+  56: BSC_ASSETS,
   8453: BASE_ASSETS,
 };
 

@@ -14,8 +14,45 @@ const TOKEN_LIST_URL =
 
 const CHAINS = {
   1: { dexChainId: 'ethereum', label: 'Ethereum', listChainId: 1 },
+  56: { dexChainId: 'bsc', label: 'BNB Smart Chain', listChainId: 56 },
   8453: { dexChainId: 'base', label: 'Base', listChainId: 8453 }
 };
+
+/** Chains with a token search and quick presets in this UI. */
+export const SEARCH_CHAIN_IDS = Object.keys(CHAINS).map(Number);
+
+const BSC_CURATED = [
+  {
+    address: '0x55d398326f99059fF775485246999027B3197955',
+    name: 'Binance-Peg BSC-USD',
+    symbol: 'USDT',
+    decimals: 18
+  },
+  {
+    address: '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82',
+    name: 'PancakeSwap Token',
+    symbol: 'CAKE',
+    decimals: 18
+  },
+  {
+    address: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
+    name: 'Wrapped BNB',
+    symbol: 'WBNB',
+    decimals: 18
+  },
+  {
+    address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
+    name: 'Binance-Peg USD Coin',
+    symbol: 'USDC',
+    decimals: 18
+  },
+  {
+    address: '0xe9e7CEA3DedcA5984780Bafc599bD69ADd087D56',
+    name: 'Binance-Peg BUSD',
+    symbol: 'BUSD',
+    decimals: 18
+  }
+];
 
 const BASE_CURATED = [
   {
@@ -62,6 +99,8 @@ const DEX_LABELS = {
   'uniswap-v3': 'Uniswap V3',
   sushiswap: 'SushiSwap',
   pancakeswap: 'PancakeSwap',
+  'pancakeswap-v3': 'PancakeSwap V3',
+  'pancakeswap-v2': 'PancakeSwap V2',
   aerodrome: 'Aerodrome',
   'aerodrome-slipstream': 'Slipstream',
   curve: 'Curve',
@@ -96,7 +135,7 @@ export function loadTokenList() {
       .then((payload) => {
         const tokens = Array.isArray(payload && payload.tokens) ? payload.tokens : [];
         return tokens
-          .filter((token) => token && (Number(token.chainId) === 1 || Number(token.chainId) === 8453)
+          .filter((token) => token && SEARCH_CHAIN_IDS.includes(Number(token.chainId))
             && isEvmAddress(token.address))
           .map((token) => ({
             address: token.address,
@@ -136,11 +175,10 @@ export async function searchTokens(query, options = {}) {
   const listItems = (listResult.status === 'fulfilled' ? listResult.value : [])
     .filter((token) => token.chainId === chainId && matches(token, lowered))
     .slice(0, 24);
-  const curated = chainId === 8453
-    ? BASE_CURATED
-      .filter((token) => matches(token, lowered))
-      .map((token) => ({ ...token, listed: true, chainId }))
-    : [];
+  const curatedSource = chainId === 8453 ? BASE_CURATED : chainId === 56 ? BSC_CURATED : [];
+  const curated = curatedSource
+    .filter((token) => matches(token, lowered))
+    .map((token) => ({ ...token, listed: true, chainId }));
 
   const merged = new Map();
   for (const item of [...dexItems, ...listItems, ...curated]) {
