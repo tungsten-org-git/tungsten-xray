@@ -47,7 +47,7 @@ describe('finding rules', () => {
     expect(score.summary.length).toBeGreaterThan(2);
   });
 
-  it('reports a concentration percentage that excludes pools and burns', () => {
+  it('reports a concentration percentage that excludes pools, lockers and burns', () => {
     const base = cleanHolders();
     const facts = makeFacts({
       holders: {

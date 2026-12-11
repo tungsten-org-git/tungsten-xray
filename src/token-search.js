@@ -1,9 +1,10 @@
 /**
- * Ethereum token search for the Token Analysis tab.
+ * Token search for the Token Analysis tab.
  *
  * Primary source: DexScreener search (fast, CORS enabled, has live liquidity).
- * Fallback: the Uniswap default token list on jsDelivr (covers majors such as
- * USDC and UNI that DexScreener's 30-pair search sometimes omits).
+ * Fallback: the Uniswap Labs default token list on jsDelivr, which contains
+ * verified tokens for Ethereum and Base, plus a small Base curated list for
+ * majors that a name search can otherwise miss.
  */
 
 const DEX_SEARCH_URL = 'https://api.dexscreener.com/latest/dex/search?q=';
@@ -11,10 +12,58 @@ const DEX_TOKEN_URL = 'https://api.dexscreener.com/latest/dex/tokens/';
 const TOKEN_LIST_URL =
   'https://cdn.jsdelivr.net/npm/@uniswap/default-token-list@latest/build/uniswap-default.tokenlist.json';
 
+const CHAINS = {
+  1: { dexChainId: 'ethereum', label: 'Ethereum', listChainId: 1 },
+  8453: { dexChainId: 'base', label: 'Base', listChainId: 8453 }
+};
+
+const BASE_CURATED = [
+  {
+    address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+    name: 'USD Coin',
+    symbol: 'USDC',
+    decimals: 6
+  },
+  {
+    address: '0x940181a94A35A4569E4529A3CDfB74e38FD98631',
+    name: 'Aerodrome',
+    symbol: 'AERO',
+    decimals: 18
+  },
+  {
+    address: '0x532f27101965dd16442E59d40670FaF5eBB142E4',
+    name: 'Brett',
+    symbol: 'BRETT',
+    decimals: 18
+  },
+  {
+    address: '0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed',
+    name: 'Degen',
+    symbol: 'DEGEN',
+    decimals: 18
+  },
+  {
+    address: '0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf',
+    name: 'Coinbase Wrapped BTC',
+    symbol: 'cbBTC',
+    decimals: 8
+  },
+  {
+    address: '0x4200000000000000000000000000000000000006',
+    name: 'Wrapped Ether',
+    symbol: 'WETH',
+    decimals: 18
+  }
+];
+
 const DEX_LABELS = {
   uniswap: 'Uniswap',
+  'uniswap-v2': 'Uniswap V2',
+  'uniswap-v3': 'Uniswap V3',
   sushiswap: 'SushiSwap',
   pancakeswap: 'PancakeSwap',
+  aerodrome: 'Aerodrome',
+  'aerodrome-slipstream': 'Slipstream',
   curve: 'Curve',
   balancer: 'Balancer',
   maverick: 'Maverick',
@@ -25,24 +74,37 @@ const DEX_LABELS = {
 
 let tokenListPromise = null;
 
-export function isEthereumAddress(value) {
+export function isEvmAddress(value) {
   return /^0x[0-9a-fA-F]{40}$/.test(String(value || '').trim());
 }
 
-/** Start the token-list download early; repeated calls share the same promise. */
+/** Kept for callers written before the scanner supported Base. */
+export const isEthereumAddress = isEvmAddress;
+
+/** True when a chain has search and presets in this UI. */
+export function supportsChain(chainId) {
+  return Boolean(CHAINS[Number(chainId)]);
+}
+
+/**
+ * Start the token-list download early; repeated calls share the same promise.
+ * The Uniswap list is filtered per chain when the user searches.
+ */
 export function loadTokenList() {
   if (!tokenListPromise) {
     tokenListPromise = fetchJson(TOKEN_LIST_URL, undefined, 6000)
       .then((payload) => {
         const tokens = Array.isArray(payload && payload.tokens) ? payload.tokens : [];
         return tokens
-          .filter((token) => token && Number(token.chainId) === 1 && isEthereumAddress(token.address))
+          .filter((token) => token && (Number(token.chainId) === 1 || Number(token.chainId) === 8453)
+            && isEvmAddress(token.address))
           .map((token) => ({
             address: token.address,
             name: cleanText(token.name),
             symbol: cleanText(token.symbol),
             decimals: Number.isInteger(token.decimals) ? token.decimals : null,
-            listed: true
+            listed: true,
+            chainId: Number(token.chainId)
           }));
       })
       .catch(() => {
@@ -54,31 +116,38 @@ export function loadTokenList() {
 }
 
 /**
- * Search Ethereum tokens by name or symbol. Returns at most eight ranked
- * candidates, enriched with the best DexScreener pair when available.
+ * Search tokens by name or symbol on the selected chain. Returns at most eight
+ * ranked candidates, enriched with the best DexScreener pair when available.
  */
 export async function searchTokens(query, options = {}) {
   const text = String(query || '').trim();
-  if (text.length < 2 || isEthereumAddress(text)) return [];
+  if (text.length < 2 || isEvmAddress(text)) return [];
+  const chainId = supportsChain(options.chainId) ? Number(options.chainId) : 1;
+  const chain = CHAINS[chainId];
   const signal = options.signal;
   const lowered = text.toLowerCase();
 
   const [dexResult, listResult] = await Promise.allSettled([
-    searchDex(lowered, signal),
+    searchDex(lowered, signal, chain),
     withSoftTimeout(loadTokenList(), 1800)
   ]);
 
   const dexItems = dexResult.status === 'fulfilled' ? dexResult.value : [];
   const listItems = (listResult.status === 'fulfilled' ? listResult.value : [])
-    .filter((token) => matches(token, lowered))
+    .filter((token) => token.chainId === chainId && matches(token, lowered))
     .slice(0, 24);
+  const curated = chainId === 8453
+    ? BASE_CURATED
+      .filter((token) => matches(token, lowered))
+      .map((token) => ({ ...token, listed: true, chainId }))
+    : [];
 
   const merged = new Map();
-  for (const item of [...dexItems, ...listItems]) {
+  for (const item of [...dexItems, ...listItems, ...curated]) {
     const key = item.address.toLowerCase();
     const current = merged.get(key);
     if (!current) {
-      merged.set(key, { ...item });
+      merged.set(key, { ...item, chainId });
       continue;
     }
     current.listed = current.listed || item.listed;
@@ -99,7 +168,7 @@ export async function searchTokens(query, options = {}) {
     .filter((item) => item.listed && item.liquidityUsd == null)
     .sort((a, b) => rank(b, lowered) - rank(a, lowered))
     .slice(0, 4);
-  await Promise.allSettled(localOnly.map((item) => enrichFromTokenEndpoint(item, signal)));
+  await Promise.allSettled(localOnly.map((item) => enrichFromTokenEndpoint(item, signal, chain)));
 
   return [...merged.values()]
     .map((item) => ({ item, score: rank(item, lowered) }))
@@ -110,15 +179,19 @@ export async function searchTokens(query, options = {}) {
     .map(({ item }) => item);
 }
 
-async function searchDex(query, signal) {
+function chainLabel(chainId) {
+  return (CHAINS[Number(chainId)] || CHAINS[1]).label;
+}
+
+async function searchDex(query, signal, chain) {
   const payload = await fetchJson(DEX_SEARCH_URL + encodeURIComponent(query), signal, 3000);
   const pairs = Array.isArray(payload && payload.pairs) ? payload.pairs : [];
   const found = new Map();
 
   for (const pair of pairs) {
-    if (!pair || pair.chainId !== 'ethereum') continue;
+    if (!pair || pair.chainId !== chain.dexChainId) continue;
     for (const side of [pair.baseToken, pair.quoteToken]) {
-      if (!side || !isEthereumAddress(side.address) || !matches(side, query)) continue;
+      if (!side || !isEvmAddress(side.address) || !matches(side, query)) continue;
       const key = side.address.toLowerCase();
       let item = found.get(key);
       if (!item) {
@@ -128,6 +201,7 @@ async function searchDex(query, signal) {
           symbol: cleanText(side.symbol),
           decimals: null,
           listed: false,
+          chainId: chain.listChainId,
           liquidityUsd: null,
           dex: null,
           pairCount: 0,
@@ -141,11 +215,11 @@ async function searchDex(query, signal) {
   return [...found.values()];
 }
 
-async function enrichFromTokenEndpoint(item, signal) {
+async function enrichFromTokenEndpoint(item, signal, chain) {
   const payload = await fetchJson(DEX_TOKEN_URL + encodeURIComponent(item.address), signal, 2200);
   const pairs = Array.isArray(payload && payload.pairs) ? payload.pairs : [];
   for (const pair of pairs) {
-    if (!pair || pair.chainId !== 'ethereum') continue;
+    if (!pair || pair.chainId !== chain.dexChainId) continue;
     for (const side of [pair.baseToken, pair.quoteToken]) {
       if (!side || !sameAddress(side.address, item.address)) continue;
       if (side.name) item.name = cleanText(side.name) || item.name;
@@ -234,4 +308,8 @@ async function fetchJson(url, signal, timeoutMs) {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onAbort);
   }
+}
+
+export function searchChainLabel(chainId) {
+  return chainLabel(chainId);
 }

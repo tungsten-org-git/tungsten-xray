@@ -90,8 +90,8 @@ export async function runAtomicSimulation(inputs: AtomicSimulationInputs): Promi
 
   const route = chooseSimulationRoute(inputs.liquidity, inputs.chain, inputs.token);
   if (!route) {
-    facts.errors.push('No supported V2 pool or direct-WETH V3 pool is available for simulation.');
-    facts.limitations.push('V3 pools quoted only in stablecoins are not traded; the engine needs a WETH route.');
+    facts.errors.push('No supported direct-WETH pool is available for simulation.');
+    facts.limitations.push('Pools quoted only in stablecoins are not traded; the engine needs a WETH route.');
     return facts;
   }
 
@@ -102,7 +102,7 @@ export async function runAtomicSimulation(inputs: AtomicSimulationInputs): Promi
   facts.buyAmountEth = route.amountInEth;
   if (route.version === 'v3') {
     facts.limitations.push(
-      'V3 swaps have no fee-on-transfer router variant, so a V3 sell failure can be a routing limitation rather than a honeypot.',
+      'Concentrated-liquidity swaps have no fee-on-transfer router variant, so a V3 or Slipstream sell failure can be a routing limitation rather than a honeypot.',
     );
   }
 
@@ -245,35 +245,8 @@ async function runLifecycle(
     },
   };
 
-  const data =
-    route.version === 'v2'
-      ? encodeFunctionData({
-          abi: tokenScannerSimulator.abi,
-          functionName: 'v2Lifecycle',
-          args: [
-            route.router,
-            route.token,
-            route.buyPath,
-            route.sellPath,
-            route.amountInWei,
-            randomAddress(),
-            transferProbe,
-          ],
-        })
-      : encodeFunctionData({
-          abi: tokenScannerSimulator.abi,
-          functionName: 'v3Lifecycle',
-          args: [
-            route.router,
-            route.quoter as Address,
-            route.weth,
-            route.token,
-            route.feeTier as number,
-            route.amountInWei,
-            randomAddress(),
-            transferProbe,
-          ],
-        });
+  const lifecycle = encodeLifecycle(route, transferProbe);
+  const data = lifecycle.data;
 
   const raw = await inputs.rpc.call(
     { from: randomAddress(), to: ATOMIC_HELPER_ADDRESS, data },
@@ -286,7 +259,7 @@ async function runLifecycle(
   }
   const decoded = decodeFunctionResult({
     abi: tokenScannerSimulator.abi,
-    functionName: route.version === 'v2' ? 'v2Lifecycle' : 'v3Lifecycle',
+    functionName: lifecycle.functionName,
     data: raw,
   }) as unknown as SimulatorResult;
 
@@ -348,6 +321,87 @@ async function runLifecycle(
     sellTaxBps: sellTax,
     buyTaxBps: buyTax,
     roundTripBps: decoded.sellOk ? roundTripLossBps(route.amountInWei, decoded.received) : null,
+  };
+}
+
+function encodeLifecycle(
+  route: SimulationRoute,
+  transferProbe: bigint,
+): {
+  functionName: 'v2Lifecycle' | 'v3Lifecycle' | 'aerodromeLifecycle' | 'slipstreamLifecycle';
+  data: Hex;
+} {
+  if (route.kind === 'aerodrome-v2') {
+    return {
+      functionName: 'aerodromeLifecycle',
+      data: encodeFunctionData({
+        abi: tokenScannerSimulator.abi,
+        functionName: 'aerodromeLifecycle',
+        args: [
+          route.router,
+          route.token,
+          route.buyRoutes,
+          route.sellRoutes,
+          route.amountInWei,
+          randomAddress(),
+          transferProbe,
+        ],
+      }),
+    };
+  }
+  if (route.kind === 'slipstream-v3') {
+    return {
+      functionName: 'slipstreamLifecycle',
+      data: encodeFunctionData({
+        abi: tokenScannerSimulator.abi,
+        functionName: 'slipstreamLifecycle',
+        args: [
+          route.router,
+          route.quoter as Address,
+          route.weth,
+          route.token,
+          route.tickSpacing as number,
+          route.amountInWei,
+          randomAddress(),
+          transferProbe,
+        ],
+      }),
+    };
+  }
+  if (route.version === 'v2') {
+    return {
+      functionName: 'v2Lifecycle',
+      data: encodeFunctionData({
+        abi: tokenScannerSimulator.abi,
+        functionName: 'v2Lifecycle',
+        args: [
+          route.router,
+          route.token,
+          route.buyPath,
+          route.sellPath,
+          route.amountInWei,
+          randomAddress(),
+          transferProbe,
+        ],
+      }),
+    };
+  }
+  return {
+    functionName: 'v3Lifecycle',
+    data: encodeFunctionData({
+      abi: tokenScannerSimulator.abi,
+      functionName: 'v3Lifecycle',
+      args: [
+        route.router,
+        route.quoter as Address,
+        route.weth,
+        route.token,
+        route.feeTier as number,
+        route.amountInWei,
+        randomAddress(),
+        transferProbe,
+      ],
+    }),
   };
 }
 

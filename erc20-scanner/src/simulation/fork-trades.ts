@@ -5,8 +5,12 @@ import type { TradeLegFacts } from '../types.js';
 import { buildLeg } from './common.js';
 import type { ForkSession } from './fork.js';
 import {
+  encodeAerodromeCall,
+  encodeSlipstreamSwap,
   encodeV2Call,
+  getAerodromeAmountsOut,
   getV2AmountsOut,
+  quoteSlipstream,
   quoteV3,
   readTokenBalance,
   type SimulationRoute,
@@ -52,34 +56,12 @@ export async function executeBuy(
 ): Promise<TradeOutcome> {
   const before = await readTokenBalance(session.rpc, route.token, buyer, 'latest');
   try {
-    const hash =
-      route.version === 'v2'
-        ? await wallet.sendTransaction({
-            to: route.router,
-            data: encodeV2Call('swapExactETHForTokens', [0n, route.buyPath, buyer, deadline]),
-            value: route.amountInWei,
-            gas: 1_500_000n,
-          })
-        : await wallet.sendTransaction({
-            to: route.router,
-            data: encodeFunctionData({
-              abi: ROUTER_ABI,
-              functionName: 'exactInputSingle',
-              args: [
-                {
-                  tokenIn: route.weth,
-                  tokenOut: route.token,
-                  fee: route.feeTier ?? 0,
-                  recipient: buyer,
-                  amountIn: route.amountInWei,
-                  amountOutMinimum: 0n,
-                  sqrtPriceLimitX96: 0n,
-                },
-              ],
-            }),
-            value: route.amountInWei,
-            gas: 1_500_000n,
-          });
+    const hash = await wallet.sendTransaction({
+      to: route.router,
+      data: encodeBuy(route, buyer, deadline),
+      value: route.amountInWei,
+      gas: 1_500_000n,
+    });
     const receipt = await session.publicClient.waitForTransactionReceipt({ hash, timeout: 90_000 });
     const after = await readTokenBalance(session.rpc, route.token, buyer, 'latest');
     const received = after > before ? after - before : 0n;
@@ -313,7 +295,15 @@ async function sendSellTransaction(
   amount: bigint,
   deadline: bigint,
 ): Promise<SellTransaction> {
-  if (route.version === 'v3') {
+  if (route.kind === 'slipstream-v3') {
+    const hash = await wallet.sendTransaction({
+      to: route.router,
+      data: encodeSlipstreamSwap(route.token, route.weth, route.tickSpacing ?? 0, payout, amount),
+      gas: 1_500_000n,
+    });
+    return { hash, feeOnTransferFailed: false };
+  }
+  if (route.kind === 'uniswap-v3') {
     const hash = await wallet.sendTransaction({
       to: route.router,
       data: encodeFunctionData({
@@ -337,16 +327,26 @@ async function sendSellTransaction(
   }
 
   let hash: Hex;
+  const supportingData =
+    route.kind === 'aerodrome-v2'
+      ? encodeAerodromeCall('swapExactTokensForETHSupportingFeeOnTransferTokens', [
+          amount,
+          0n,
+          route.sellRoutes,
+          payout,
+          deadline,
+        ])
+      : encodeV2Call('swapExactTokensForETHSupportingFeeOnTransferTokens', [
+          amount,
+          0n,
+          route.sellPath,
+          payout,
+          deadline,
+        ]);
   try {
     hash = await wallet.sendTransaction({
       to: route.router,
-      data: encodeV2Call('swapExactTokensForETHSupportingFeeOnTransferTokens', [
-        amount,
-        0n,
-        route.sellPath,
-        payout,
-        deadline,
-      ]),
+      data: supportingData,
       gas: 1_500_000n,
     });
   } catch (error) {
@@ -360,7 +360,10 @@ async function sendSellTransaction(
   try {
     hash = await wallet.sendTransaction({
       to: route.router,
-      data: encodeV2Call('swapExactTokensForETH', [amount, 0n, route.sellPath, payout, deadline]),
+      data:
+        route.kind === 'aerodrome-v2'
+          ? encodeAerodromeCall('swapExactTokensForETH', [amount, 0n, route.sellRoutes, payout, deadline])
+          : encodeV2Call('swapExactTokensForETH', [amount, 0n, route.sellPath, payout, deadline]),
       gas: 1_500_000n,
     });
     return { hash, feeOnTransferFailed: true };
@@ -369,6 +372,33 @@ async function sendSellTransaction(
       `fee-on-transfer sell reverted; standard sell: ${describeRevert(error)}`,
     );
   }
+}
+
+function encodeBuy(route: SimulationRoute, recipient: Address, deadline: bigint): Hex {
+  if (route.kind === 'aerodrome-v2') {
+    return encodeAerodromeCall('swapExactETHForTokens', [0n, route.buyRoutes, recipient, deadline]);
+  }
+  if (route.kind === 'slipstream-v3') {
+    return encodeSlipstreamSwap(route.weth, route.token, route.tickSpacing ?? 0, recipient, route.amountInWei);
+  }
+  if (route.kind === 'uniswap-v3') {
+    return encodeFunctionData({
+      abi: ROUTER_ABI,
+      functionName: 'exactInputSingle',
+      args: [
+        {
+          tokenIn: route.weth,
+          tokenOut: route.token,
+          fee: route.feeTier ?? 0,
+          recipient,
+          amountIn: route.amountInWei,
+          amountOutMinimum: 0n,
+          sqrtPriceLimitX96: 0n,
+        },
+      ],
+    });
+  }
+  return encodeV2Call('swapExactETHForTokens', [0n, route.buyPath, recipient, deadline]);
 }
 
 async function readAllowance(
@@ -426,9 +456,24 @@ export async function expectedBuy(
   amount: bigint,
 ): Promise<bigint | null> {
   try {
+    if (route.kind === 'aerodrome-v2') {
+      const amounts = await getAerodromeAmountsOut(session.rpc, route.router, amount, route.buyRoutes, 'latest');
+      return amounts[amounts.length - 1] ?? null;
+    }
     if (route.version === 'v2') {
       const amounts = await getV2AmountsOut(session.rpc, route.router, amount, route.buyPath, 'latest');
       return amounts[amounts.length - 1] ?? null;
+    }
+    if (route.kind === 'slipstream-v3' && route.quoter) {
+      return quoteSlipstream(
+        session.rpc,
+        route.quoter,
+        route.weth,
+        route.token,
+        amount,
+        route.tickSpacing ?? 0,
+        'latest',
+      );
     }
     return route.quoter
       ? await quoteV3(session.rpc, route.quoter, route.weth, route.token, amount, route.feeTier ?? 0, 'latest')
@@ -444,9 +489,24 @@ export async function expectedSell(
   amount: bigint,
 ): Promise<bigint | null> {
   try {
+    if (route.kind === 'aerodrome-v2') {
+      const amounts = await getAerodromeAmountsOut(session.rpc, route.router, amount, route.sellRoutes, 'latest');
+      return amounts[amounts.length - 1] ?? null;
+    }
     if (route.version === 'v2') {
       const amounts = await getV2AmountsOut(session.rpc, route.router, amount, route.sellPath, 'latest');
       return amounts[amounts.length - 1] ?? null;
+    }
+    if (route.kind === 'slipstream-v3' && route.quoter) {
+      return quoteSlipstream(
+        session.rpc,
+        route.quoter,
+        route.token,
+        route.weth,
+        amount,
+        route.tickSpacing ?? 0,
+        'latest',
+      );
     }
     return route.quoter
       ? await quoteV3(session.rpc, route.quoter, route.token, route.weth, amount, route.feeTier ?? 0, 'latest')

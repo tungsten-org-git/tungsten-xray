@@ -39,6 +39,69 @@ interface IUniswapV2RouterMinimal {
     ) external;
 }
 
+interface IAerodromeRouterMinimal {
+    struct Route {
+        address from;
+        address to;
+        bool stable;
+        address factory;
+    }
+
+    function getAmountsOut(uint256 amountIn, Route[] calldata routes)
+        external
+        view
+        returns (uint256[] memory amounts);
+
+    function swapExactETHForTokens(uint256 amountOutMin, Route[] calldata routes, address to, uint256 deadline)
+        external
+        payable
+        returns (uint256[] memory amounts);
+
+    function swapExactTokensForETH(
+        uint256 amountIn,
+        uint256 amountOutMin,
+        Route[] calldata routes,
+        address to,
+        uint256 deadline
+    ) external returns (uint256[] memory amounts);
+
+    function swapExactTokensForETHSupportingFeeOnTransferTokens(
+        uint256 amountIn,
+        uint256 amountOutMin,
+        Route[] calldata routes,
+        address to,
+        uint256 deadline
+    ) external;
+}
+
+interface ISlipstreamRouterMinimal {
+    struct ExactInputSingleParams {
+        address tokenIn;
+        address tokenOut;
+        int24 tickSpacing;
+        address recipient;
+        uint256 amountIn;
+        uint256 amountOutMinimum;
+        uint160 sqrtPriceLimitX96;
+    }
+
+    function exactInputSingle(ExactInputSingleParams calldata params) external payable returns (uint256 amountOut);
+}
+
+interface ISlipstreamQuoterV2Minimal {
+    struct QuoteExactInputSingleParams {
+        address tokenIn;
+        address tokenOut;
+        uint256 amountIn;
+        int24 tickSpacing;
+        uint160 sqrtPriceLimitX96;
+    }
+
+    function quoteExactInputSingle(QuoteExactInputSingleParams calldata params)
+        external
+        returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate);
+}
+
 interface ISwapRouter02Minimal {
     struct ExactInputSingleParams {
         address tokenIn;
@@ -150,6 +213,57 @@ contract TokenScannerSimulator {
         _sellV3(router, quoter, weth, token, fee, result);
     }
 
+    /// @notice Aerodrome V2 lifecycle using stable/volatile Route tuples.
+    function aerodromeLifecycle(
+        address router,
+        address token,
+        IAerodromeRouterMinimal.Route[] calldata buyRoutes,
+        IAerodromeRouterMinimal.Route[] calldata sellRoutes,
+        uint256 amountIn,
+        address transferRecipient,
+        uint256 transferRequested
+    ) external payable returns (Result memory result) {
+        _buyAerodrome(router, token, amountIn, buyRoutes, result);
+        if (!result.buyOk) {
+            return result;
+        }
+
+        (result.approveOk, result.approveError, result.approveRevertData) =
+            _approveToken(token, router, result.bought);
+        if (!result.approveOk) {
+            return result;
+        }
+
+        _transferProbe(token, transferRecipient, transferRequested, result);
+        _sellAerodrome(router, token, sellRoutes, result);
+    }
+
+    /// @notice Slipstream V3 lifecycle with tick spacing instead of a fee tier.
+    function slipstreamLifecycle(
+        address router,
+        address quoter,
+        address weth,
+        address token,
+        int24 tickSpacing,
+        uint256 amountIn,
+        address transferRecipient,
+        uint256 transferRequested
+    ) external payable returns (Result memory result) {
+        _buySlipstream(router, quoter, weth, token, tickSpacing, amountIn, result);
+        if (!result.buyOk) {
+            return result;
+        }
+
+        (result.approveOk, result.approveError, result.approveRevertData) =
+            _approveToken(token, router, result.bought);
+        if (!result.approveOk) {
+            return result;
+        }
+
+        _transferProbe(token, transferRecipient, transferRequested, result);
+        _sellSlipstream(router, quoter, weth, token, tickSpacing, result);
+    }
+
     function _buyV2(
         address router,
         address token,
@@ -259,6 +373,258 @@ contract TokenScannerSimulator {
             result.sellReverted = true;
             result.sellError = string.concat(result.sellError, "; standard sell reverted");
             if (result.sellRevertData.length == 0) result.sellRevertData = data;
+        }
+    }
+
+    function _buyAerodrome(
+        address router,
+        address token,
+        uint256 amountIn,
+        IAerodromeRouterMinimal.Route[] memory routes,
+        Result memory result
+    ) internal {
+        try IAerodromeRouterMinimal(router).getAmountsOut(amountIn, routes) returns (uint256[] memory amounts) {
+            if (amounts.length >= 2) {
+                result.expectedBuy = amounts[amounts.length - 1];
+            } else {
+                result.buyError = "unexpected quote length";
+                return;
+            }
+        } catch {
+            result.buyError = "Aerodrome quote reverted";
+            return;
+        }
+
+        try IAerodromeRouterMinimal(router).swapExactETHForTokens{value: amountIn}(
+            0, routes, address(this), block.timestamp
+        ) returns (uint256[] memory) {
+            try IERC20Minimal(token).balanceOf(address(this)) returns (uint256 balance) {
+                result.bought = balance;
+                result.buyOk = balance > 0;
+                if (!result.buyOk) {
+                    result.buyError = "buy produced zero tokens";
+                }
+            } catch {
+                result.buyError = "balanceOf reverted after buy";
+            }
+        } catch Error(string memory reason) {
+            result.buyError = reason;
+        } catch (bytes memory data) {
+            result.buyError = "Aerodrome buy reverted";
+            result.buyRevertData = data;
+        }
+    }
+
+    function _sellAerodrome(
+        address router,
+        address token,
+        IAerodromeRouterMinimal.Route[] memory routes,
+        Result memory result
+    ) internal {
+        uint256 sellAmount;
+        try IERC20Minimal(token).balanceOf(address(this)) returns (uint256 balance) {
+            sellAmount = balance;
+        } catch {
+            result.sellError = "balanceOf reverted before sell";
+            return;
+        }
+        if (sellAmount == 0) {
+            result.sellError = "nothing to sell";
+            return;
+        }
+        result.sellAmount = sellAmount;
+
+        try IAerodromeRouterMinimal(router).getAmountsOut(sellAmount, routes) returns (uint256[] memory amounts) {
+            if (amounts.length >= 2) {
+                result.expectedSell = amounts[amounts.length - 1];
+            } else {
+                result.sellError = "unexpected sell quote length";
+                return;
+            }
+        } catch {
+            result.sellError = "Aerodrome sell quote reverted";
+            return;
+        }
+
+        uint256 balanceBefore = address(this).balance;
+        try IAerodromeRouterMinimal(router).swapExactTokensForETHSupportingFeeOnTransferTokens(
+            sellAmount, 0, routes, address(this), block.timestamp
+        ) {
+            uint256 balanceAfter = address(this).balance;
+            result.received = balanceAfter >= balanceBefore ? balanceAfter - balanceBefore : 0;
+            result.sellOk = true;
+            return;
+        } catch Error(string memory reason) {
+            result.sellReverted = true;
+            result.sellError = string.concat("fee-on-transfer sell reverted: ", reason);
+        } catch (bytes memory data) {
+            result.sellReverted = true;
+            result.sellError = "fee-on-transfer sell reverted";
+            result.sellRevertData = data;
+        }
+
+        balanceBefore = address(this).balance;
+        try IAerodromeRouterMinimal(router).swapExactTokensForETH(
+            sellAmount, 0, routes, address(this), block.timestamp
+        ) returns (uint256[] memory) {
+            uint256 balanceAfter = address(this).balance;
+            result.received = balanceAfter >= balanceBefore ? balanceAfter - balanceBefore : 0;
+            result.sellOk = true;
+            result.sellReverted = false;
+            result.sellError = "";
+            result.sellRevertData = "";
+        } catch Error(string memory reason) {
+            result.sellReverted = true;
+            result.sellError = string.concat(result.sellError, "; standard sell reverted: ", reason);
+        } catch (bytes memory data) {
+            result.sellReverted = true;
+            result.sellError = string.concat(result.sellError, "; standard sell reverted");
+            if (result.sellRevertData.length == 0) result.sellRevertData = data;
+        }
+    }
+
+    function _buySlipstream(
+        address router,
+        address quoter,
+        address weth,
+        address token,
+        int24 tickSpacing,
+        uint256 amountIn,
+        Result memory result
+    ) internal {
+        _quoteSlipstream(quoter, weth, token, amountIn, tickSpacing, true, result);
+        if (!result.buyOk) {
+            return;
+        }
+
+        ISlipstreamRouterMinimal.ExactInputSingleParams memory params = ISlipstreamRouterMinimal.ExactInputSingleParams({
+            tokenIn: weth,
+            tokenOut: token,
+            tickSpacing: tickSpacing,
+            recipient: address(this),
+            amountIn: amountIn,
+            amountOutMinimum: 0,
+            sqrtPriceLimitX96: 0
+        });
+
+        try ISlipstreamRouterMinimal(router).exactInputSingle{value: amountIn}(params) returns (uint256) {
+            try IERC20Minimal(token).balanceOf(address(this)) returns (uint256 balance) {
+                result.bought = balance;
+                result.buyOk = balance > 0;
+                if (!result.buyOk) {
+                    result.buyError = "buy produced zero tokens";
+                }
+            } catch {
+                result.buyOk = false;
+                result.buyError = "balanceOf reverted after Slipstream buy";
+            }
+        } catch Error(string memory reason) {
+            result.buyOk = false;
+            result.buyError = reason;
+        } catch (bytes memory data) {
+            result.buyOk = false;
+            result.buyError = "Slipstream buy reverted";
+            result.buyRevertData = data;
+        }
+    }
+
+    function _sellSlipstream(
+        address router,
+        address quoter,
+        address weth,
+        address token,
+        int24 tickSpacing,
+        Result memory result
+    ) internal {
+        uint256 sellAmount;
+        try IERC20Minimal(token).balanceOf(address(this)) returns (uint256 balance) {
+            sellAmount = balance;
+        } catch {
+            result.sellError = "balanceOf reverted before Slipstream sell";
+            return;
+        }
+        if (sellAmount == 0) {
+            result.sellError = "nothing to sell";
+            return;
+        }
+        result.sellAmount = sellAmount;
+
+        _quoteSlipstream(quoter, token, weth, sellAmount, tickSpacing, false, result);
+        if (bytes(result.sellError).length != 0) {
+            return;
+        }
+
+        ISlipstreamRouterMinimal.ExactInputSingleParams memory params = ISlipstreamRouterMinimal.ExactInputSingleParams({
+            tokenIn: token,
+            tokenOut: weth,
+            tickSpacing: tickSpacing,
+            recipient: address(this),
+            amountIn: sellAmount,
+            amountOutMinimum: 0,
+            sqrtPriceLimitX96: 0
+        });
+
+        uint256 balanceBefore = address(this).balance;
+        try ISlipstreamRouterMinimal(router).exactInputSingle(params) returns (uint256) {
+            uint256 wethBalance;
+            try IERC20Minimal(weth).balanceOf(address(this)) returns (uint256 balance) {
+                wethBalance = balance;
+            } catch {
+                result.sellError = "WETH balanceOf failed";
+                return;
+            }
+            if (wethBalance > 0) {
+                try IWETHMinimal(weth).withdraw(wethBalance) {} catch {
+                    result.sellError = "WETH unwrap failed";
+                    return;
+                }
+            }
+            uint256 balanceAfter = address(this).balance;
+            result.received = balanceAfter >= balanceBefore ? balanceAfter - balanceBefore : 0;
+            result.sellOk = true;
+        } catch Error(string memory reason) {
+            result.sellReverted = true;
+            result.sellError = reason;
+        } catch (bytes memory data) {
+            result.sellReverted = true;
+            result.sellError = "Slipstream sell reverted";
+            result.sellRevertData = data;
+        }
+    }
+
+    function _quoteSlipstream(
+        address quoter,
+        address tokenIn,
+        address tokenOut,
+        uint256 amountIn,
+        int24 tickSpacing,
+        bool isBuy,
+        Result memory result
+    ) internal {
+        try ISlipstreamQuoterV2Minimal(quoter).quoteExactInputSingle(
+            ISlipstreamQuoterV2Minimal.QuoteExactInputSingleParams({
+                tokenIn: tokenIn,
+                tokenOut: tokenOut,
+                amountIn: amountIn,
+                tickSpacing: tickSpacing,
+                sqrtPriceLimitX96: 0
+            })
+        ) returns (uint256 amountOut, uint160, uint32, uint256) {
+            if (isBuy) {
+                result.expectedBuy = amountOut;
+                result.buyOk = amountOut > 0;
+                if (!result.buyOk) {
+                    result.buyError = "Slipstream quote returned zero";
+                }
+            } else {
+                result.expectedSell = amountOut;
+            }
+        } catch {
+            if (isBuy) {
+                result.buyError = "Slipstream buy quote reverted";
+            } else {
+                result.sellError = "Slipstream sell quote reverted";
+            }
         }
     }
 

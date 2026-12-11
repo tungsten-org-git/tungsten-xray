@@ -9,6 +9,7 @@ import { analyzeLiquidity } from './analysis/liquidity.js';
 import { BlockscoutClient } from './indexers/blockscout.js';
 import { EtherscanClient } from './indexers/etherscan.js';
 import { FourByteClient } from './indexers/fourbyte.js';
+import { GeckoTerminalClient } from './indexers/geckoterminal.js';
 import { SourcifyClient } from './indexers/sourcify.js';
 import { buildReport, validateReport } from './report/builder.js';
 import { JsonRpcClient, defaultRpcUrls } from './rpc.js';
@@ -60,7 +61,7 @@ async function scanTokenInternal(options: ScanOptions, injectedLogger?: Logger):
     throw new Error('The zero address is not a token');
   }
 
-  const rpc = new JsonRpcClient(options.rpcUrls ?? defaultRpcUrls(), {
+  const rpc = new JsonRpcClient(options.rpcUrls ?? defaultRpcUrls(chain.chainId), {
     logger,
     userAgent: options.userAgent ?? 'erc20-token-scanner/1.0',
     timeoutMs: Math.min(30_000, Math.max(5_000, Math.floor((options.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 6))),
@@ -110,6 +111,12 @@ async function scanTokenInternal(options: ScanOptions, injectedLogger?: Logger):
           })
         : null;
     const fourbyte = new FourByteClient(options.fourbyteUrl ?? chain.fourbyteBaseUrl);
+    const gecko = chain.geckoterminalNetwork
+      ? new GeckoTerminalClient({ timeoutMs: 4_000, logger, userAgent: options.userAgent ?? 'erc20-token-scanner/1.0' })
+      : null;
+    const geckoInfoPromise = gecko && chain.geckoterminalNetwork
+      ? gecko.getTokenInfo(chain.geckoterminalNetwork, address).catch(() => null)
+      : Promise.resolve(null);
 
     logger.info('Analyzing contract', { address, blockNumber });
     const contractResult = await analyzeContract({
@@ -148,6 +155,7 @@ async function scanTokenInternal(options: ScanOptions, injectedLogger?: Logger):
     let holders: HolderFacts;
     if (options.includeHolders !== false) {
       logger.info('Analyzing holders');
+      const geckoInfo = await geckoInfoPromise;
       holders = await analyzeHolders({
         rpc,
         address,
@@ -163,6 +171,16 @@ async function scanTokenInternal(options: ScanOptions, injectedLogger?: Logger):
         owner: privileges.owner,
         ownerBalance: privileges.ownerTokenBalance ? BigInt(privileges.ownerTokenBalance) : null,
         includeHolders: true,
+        // A Base holder page needs an indexer key; the keyless aggregate is a
+        // better default than scanning millions of Transfer logs on every run.
+        useLogFallback: chain.chainId === 1 || geckoInfo === null,
+        aggregateHolders: geckoInfo
+          ? {
+              source: 'geckoterminal',
+              totalHolders: geckoInfo.totalHolders,
+              top10Percent: geckoInfo.top10Percent,
+            }
+          : undefined,
       });
     } else {
       holders = emptyHolders(metadata.totalSupply ? BigInt(metadata.totalSupply) : 0n, [

@@ -285,7 +285,7 @@ export interface HolderConcentration {
 }
 
 export interface HolderFacts {
-  source: 'blockscout' | 'routescan' | 'onchain_logs' | 'mixed' | 'none';
+  source: 'blockscout' | 'routescan' | 'onchain_logs' | 'geckoterminal' | 'mixed' | 'none';
   coverage: 'full' | 'partial' | 'unavailable';
   blockNumber: number;
   totalHolders: number | null;
@@ -294,6 +294,12 @@ export interface HolderFacts {
   burnedSupply: string;
   circulatingSupply: string;
   poolSupply: string;
+  /** Keyless aggregate distribution, used when a full holder page is unavailable. */
+  aggregate?: {
+    source: 'geckoterminal';
+    totalHolders: number | null;
+    top10Percent: number | null;
+  } | null;
   limitations: string[];
 }
 
@@ -312,6 +318,10 @@ export interface LiquidityPool {
   quoteToken: Address;
   quoteSymbol: string;
   feeTier: number | null;
+  /** DEX family, used to encode the correct router call. */
+  poolKind?: 'uniswap-v2' | 'aerodrome-v2' | 'uniswap-v3' | 'slipstream-v3';
+  stable?: boolean | null;
+  tickSpacing?: number | null;
   reserveToken: string;
   reserveQuote: string;
   priceQuotePerToken: number | null;

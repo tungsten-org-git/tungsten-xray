@@ -1,9 +1,12 @@
 # ERC-20 Token Security & Due Diligence Scanner
 
-A production-grade scanner for Ethereum mainnet ERC-20 tokens. It combines real
-trade simulation with static analysis and produces deterministic findings and a
-deterministic risk score in a validated JSON report, plus a readable terminal
-report, a CLI and an HTTP API. Run timestamps and durations naturally vary.
+A production-grade scanner for Ethereum mainnet and Base (chain ID 8453)
+ERC-20 tokens. It combines real trade simulation with static analysis and
+produces deterministic findings and a deterministic risk score in a validated
+JSON report, plus a readable terminal report, a CLI and an HTTP API. On Base it
+routes through Uniswap V2/V3 and Aerodrome V2 (stable and volatile) and
+Slipstream, so Base-native tokens do not appear to have zero liquidity. Run
+timestamps and durations naturally vary.
 
 The scanner answers five questions:
 
@@ -16,8 +19,8 @@ The scanner answers five questions:
 ## Requirements
 
 - Node.js 20.11 or newer (Node 24 is tested).
-- An Ethereum mainnet JSON-RPC endpoint. The public endpoints work; an archive
-  provider gives better results at historical blocks.
+- An Ethereum mainnet and/or Base JSON-RPC endpoint. The public endpoints
+  work; an archive provider gives better results at historical blocks.
 - [Foundry](https://book.getfoundry.sh/) `anvil` for fork simulation. Without
   it the scanner falls back to atomic state override.
 
@@ -26,7 +29,7 @@ The scanner answers five questions:
 ```bash
 cd erc20-scanner
 npm ci
-cp .env.example .env    # optional: set ETH_RPC_URLS and ETHERSCAN_API_KEY
+cp .env.example .env    # optional: ETH_RPC_URLS, BASE_RPC_URLS, ETHERSCAN_API_KEY
 npm run build:contracts # only when the Solidity fixtures change
 npm run build
 npm test
@@ -42,6 +45,9 @@ does not need Foundry.
 ```bash
 # Latest block, automatic simulation mode, readable report.
 npx tsx src/cli.ts scan 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
+
+# Base mainnet: Aerodrome's AERO, routed through its volatile pool.
+npx tsx src/cli.ts scan 0x940181a94A35A4569E4529A3CDfB74e38FD98631 --chain 8453
 
 # Deep probes: size ladder, block offsets, timestamp offsets, extra pools.
 npx tsx src/cli.ts scan 0x6982508145454Ce325dDbE47a25d4ec3d2311933 --deep
@@ -63,8 +69,9 @@ Useful flags:
 | Flag | Meaning |
 | --- | --- |
 | `--json <file>` | Write the full report. `-` prints JSON only to stdout. |
+| `--chain <id>` | Chain to scan: `1` Ethereum (default) or `8453` Base. |
 | `--block <n>` | Pin every read to one block. |
-| `--rpc <urls>` | Comma-separated RPC endpoints; overrides `ETH_RPC_URLS`. |
+| `--rpc <urls>` | Comma-separated RPC endpoints; overrides the chain's `*_RPC_URLS`. |
 | `--simulation auto\|fork\|atomic\|none` | Select the simulation engine. |
 | `--deep` | Run time-bomb, limit and cooldown probes. |
 | `--no-holders` / `--no-liquidity` | Disable a stage and record the limitation. |
@@ -83,7 +90,9 @@ Useful flags:
 The fork path checks the buy, an ordinary wallet transfer, a sell to a clean
 payout address, a same-block repeat sell, a size ladder and optional block and
 timestamp probes. The atomic path runs the same lifecycle atomically so a
-failed leg cannot leave partial state.
+failed leg cannot leave partial state. On Base both paths select Uniswap V2/V3
+or Aerodrome V2/Slipstream pools and encode the matching router route; stable
+Aerodrome pools use the `(from, to, stable, factory)` quote tuple.
 
 Both paths sell through the router's
 `swapExactTokensForETHSupportingFeeOnTransferTokens` selector first. This is the
@@ -93,9 +102,11 @@ selected V2 quote path is passed through unchanged, so WETH, USDC and USDT pairs
 are all measured against their real pool, and trade sizes use the token's raw
 decimals (6, 8, 9 and 18 are covered by regression fixtures).
 
-Only a V2 sell revert can confirm a honeypot. A non-zero tax, a small output
-difference or a V3 sell failure is not enough. V3 has no fee-on-transfer swap
-variant, so a failed V3 sell is reported as unproven rather than as a honeypot.
+Only a Uniswap V2 or Aerodrome V2 sell revert can confirm a honeypot. A
+non-zero tax, a small output difference or a concentrated-liquidity sell
+failure is not enough. Uniswap V3 and Slipstream have no fee-on-transfer swap
+variant, so a failed V3/Slipstream sell is reported as unproven rather than as
+a honeypot.
 A failed buy, a failed approval, a missing receipt or a send error also leaves
 the verdict unproven (null), because the sell never ran on-chain.
 
@@ -114,14 +125,22 @@ curl -X POST http://127.0.0.1:8787/v1/scan \
   -H "x-api-key: $SCANNER_API_KEY" \
   -d '{"address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","deepProbes":true}'
 
+# Base scan: chainId 8453.
+curl -X POST http://127.0.0.1:8787/v1/scan \
+  -H 'content-type: application/json' \
+  -d '{"address":"0x940181a94A35A4569E4529A3CDfB74e38FD98631","chainId":8453}'
+
 curl -H "x-api-key: $SCANNER_API_KEY" \
-  'http://127.0.0.1:8787/v1/scan/0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984?simulation=fork'
+  'http://127.0.0.1:8787/v1/scan/0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984?simulation=fork&chain=1'
 ```
+
+`GET /v1/chains` lists both chains with their native symbol and DEX families.
+The scan body and `GET /v1/scan/:address` accept `chainId` (or `chain`).
 
 Routes: `GET /healthz`, `GET /v1/chains`, `POST /v1/scan`,
 `GET|POST /v1/scan/:address`, `GET /v1/report/:address`. Reports are cached for
-five minutes per address, block and options. The API key is optional; set
-`SCANNER_API_KEY` or pass `--api-key`.
+five minutes per chain, address, block and options. The API key is optional;
+set `SCANNER_API_KEY` or pass `--api-key`.
 
 ## Report
 
@@ -182,10 +201,15 @@ block and inputs.
   document. Proxy-interface selectors are excluded.
 - Source analysis: parser-level writes, guards, modifier checks, assembly call
   names, initializer handling, mint/burn separation, tax bounds.
-- Holders: owner and top-10 concentration, pools, burns and circulating supply.
-  Balances are re-read at the pinned block.
-- Liquidity: Uniswap V2 and V3, SushiSwap, reserve and LP analysis, LP burn and
-  locker tags, and the token-contract escrow case.
+- Holders: owner and top-10 concentration, pools, lockers (including
+  veToken escrows), burns and circulating supply. Balances are re-read at the
+  pinned block; Blockscout, Routescan or GeckoTerminal supply the candidate
+  addresses and the report labels which index it used.
+- Liquidity: Uniswap V2 and V3, SushiSwap, Aerodrome V2 stable and volatile,
+  Aerodrome Slipstream, reserve and LP analysis, LP burn and locker tags, and
+  the token-contract escrow case.
+- Base metadata: Sourcify (8453), Base Blockscout, optional Basescan, and
+  GeckoTerminal for total holder counts and creator fallback.
 
 ## Tests
 
@@ -198,11 +222,12 @@ npm run test:fork                    # simulation integration tests
 LIVE_SCAN=1 npm run test:live        # mainnet USDC, UNI and PEPE benchmarks
 ```
 
-Tests live in `tests/` and the mock contracts in `tests/contracts/`. The test
-tree is local-only: it is excluded from git and from the published package. The
-package contains only `dist/` and `README.md`. Offline tests deploy the local
-mocks on an empty Anvil chain, so they need no network. Live tests are opt-in and need a mainnet RPC. The live fork benchmark
-needs `anvil`; without it that one test is skipped.
+Tests live in `tests/` and the mock contracts in `tests/contracts/`. The
+published package contains only `dist/` and `README.md`. Offline tests deploy
+the local mocks on an empty Anvil chain, so they need no network. `base-chain`
+covers the Base registry, Aerodrome/Slipstream routing and explorer URLs; the
+Ethereum suites stay green. Live tests are opt-in and need a mainnet RPC. The
+live fork benchmark needs `anvil`; without it that one test is skipped.
 
 The adversarial fixtures include a classic honeypot, a dynamic tax that arms
 after a delay, a tax armed at a fixed activation block, a same-block cooldown, a
@@ -213,7 +238,7 @@ a fake renouncement and a clean token for false-positive control.
 
 ```text
 src/
-  config.ts     chain registry and protocol constants
+  config.ts     declarative chain registry: Ethereum and Base
   rpc.ts        JSON-RPC pool: retries, failover, rate limiting, batching
   evm/          bytecode, selectors, ABI normalisation, proxy detection
   indexers/     Blockscout, Sourcify, Etherscan v2, 4byte
@@ -231,22 +256,45 @@ All read stages pin one block. The report records that block, its hash, the data
 sources and every limitation the scanner hit, so a reader can tell the
 difference between "no risk found" and "this stage could not run".
 
-## Mainnet today, one config away from more chains
+## Supported chains
 
-Ethereum mainnet is the only configured chain. `src/config.ts` describes
-wrapped native tokens, stablecoins, V2 and V3 factories and routers, Chainlink
-ETH/USD and DAI/USD feeds, Blockscout, Sourcify and Etherscan. Adding Base, BSC
-or Arbitrum is a new `ChainConfig` entry; the analysis and simulation layers do
-not contain mainnet addresses.
+`src/config.ts` is the single chain registry. It declares wrapped native
+tokens, Multicall3, stablecoins, V2, V3 and Aerodrome factories/routers, the
+Aerodrome pool-family interface (stable flag or tick spacing), Chainlink feeds,
+Blockscout, Sourcify, Routescan, a per-chain holder index (`routescan` or
+`blockscout`), GeckoTerminal and explorer helpers.
+
+- **Ethereum mainnet (1):** Uniswap V2/V3, SushiSwap V2, WETH, USDC, USDT, DAI,
+  Chainlink ETH/USD and DAI/USD, Etherscan v2, Blockscout and Routescan.
+- **Base mainnet (8453):** WETH `0x4200…0006`, Multicall3 `0xcA11…CA11`,
+  USDC `0x8335…2913`, USDbC, official Uniswap V2/V3, Aerodrome V2
+  (volatile/stable) and Slipstream. USDC is the preferred quote; WETH is the
+  native-wrapped fallback.
+
+Adding Arbitrum or BSC is a new `ChainConfig` entry plus a DEX family only when
+that chain has a custom pool interface. Analysis, scoring, the CLI, API and
+browser code read the registry; no chain-specific address is embedded in them.
+RPC defaults are chain-aware: `ETH_RPC_URLS` and `BASE_RPC_URLS` override the
+built-in pools.
 
 ## Limitations
 
-- Holder coverage uses the Blockscout holder page (up to 50 addresses). Smaller
-  holders are not enumerated.
-- LP locker detection uses Blockscout tags. A lock that has no tag is reported
-  as untagged, not as locked.
-- V3 liquidity is estimated from the pool quote balance. It is not a locked
-  liquidity measurement.
+- Holder coverage uses up to 50 indexed addresses: Blockscout on Base and
+  Routescan on Ethereum. Every balance is re-read on-chain. Smaller holders are
+  not enumerated.
+- When the holder page is unavailable, the browser and CLI fall back to
+  GeckoTerminal aggregate top-10 and holder-count data. The report labels it as
+  `geckoterminal`; it cannot tag individual pools, lockers or burns.
+- Base Blockscout is keyless but its public endpoint can reject data-center
+  IPs. The browser path normally receives real tagged holders; a blocked CLI
+  falls back to the aggregate index.
+- LP locker detection uses Blockscout tags ("Voting Escrow", "Lock", "Locker",
+  "Treasury", "Vesting"). A lock with no tag is reported as untagged, not as
+  locked.
+- V3 and Slipstream liquidity is estimated from the pool quote balance. It is
+  not a locked liquidity measurement.
+- Base creator metadata prefers Blockscout, then GeckoTerminal. The creator is
+  the deployer, not necessarily the current owner.
 - Historical creation timestamps need an archive RPC. When the timestamp is
   missing, the scanner uses block distance as a maturity fallback.
 - Stablecoin quotes are valued at $1.00 unless a Chainlink DAI/USD feed is

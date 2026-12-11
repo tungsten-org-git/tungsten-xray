@@ -1,7 +1,7 @@
 {
   "name": "erc20-token-scanner",
   "version": "1.0.0",
-  "description": "Production-grade ERC-20 token security and due-diligence scanner for Ethereum mainnet",
+  "description": "Production-grade ERC-20 token security and due-diligence scanner for Ethereum mainnet and Base",
   "type": "module",
   "engines": {
     "node": ">=20.11.0"

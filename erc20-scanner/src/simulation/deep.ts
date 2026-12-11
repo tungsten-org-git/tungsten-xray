@@ -59,7 +59,7 @@ export async function runForkSimulation(inputs: DeepSimulationInputs): Promise<S
 
   if (!route) {
     facts.status = 'UNAVAILABLE';
-    facts.errors.push('No supported V2 pool or direct-WETH V3 pool is available for fork simulation.');
+    facts.errors.push('No supported direct-WETH pool is available for fork simulation.');
     return facts;
   }
 
@@ -73,7 +73,7 @@ export async function runForkSimulation(inputs: DeepSimulationInputs): Promise<S
   );
   if (route.version === 'v3') {
     facts.limitations.push(
-      'V3 swaps have no fee-on-transfer router variant, so a V3 sell failure can be a routing limitation rather than a honeypot.',
+      'Concentrated-liquidity swaps have no fee-on-transfer router variant, so a V3 or Slipstream sell failure can be a routing limitation rather than a honeypot.',
     );
   }
 

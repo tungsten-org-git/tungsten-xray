@@ -264,7 +264,7 @@ const HolderEntrySchema = z.object({
 });
 
 const HolderFactsSchema = z.object({
-  source: z.enum(['blockscout', 'routescan', 'onchain_logs', 'mixed', 'none']),
+  source: z.enum(['blockscout', 'routescan', 'onchain_logs', 'geckoterminal', 'mixed', 'none']),
   coverage: z.enum(['full', 'partial', 'unavailable']),
   blockNumber: z.number().int(),
   totalHolders: z.number().int().nullable(),
@@ -281,6 +281,14 @@ const HolderFactsSchema = z.object({
   burnedSupply: z.string(),
   circulatingSupply: z.string(),
   poolSupply: z.string(),
+  aggregate: z
+    .object({
+      source: z.literal('geckoterminal'),
+      totalHolders: z.number().int().nullable(),
+      top10Percent: z.number().nullable(),
+    })
+    .nullable()
+    .optional(),
   limitations: z.array(z.string()),
 });
 
@@ -297,6 +305,9 @@ const LiquidityPoolSchema = z.object({
   version: z.enum(['v2', 'v3']),
   address: ADDRESS,
   quoteToken: ADDRESS,
+  poolKind: z.enum(['uniswap-v2', 'aerodrome-v2', 'uniswap-v3', 'slipstream-v3']).optional(),
+  stable: z.boolean().nullable().optional(),
+  tickSpacing: z.number().int().nullable().optional(),
   quoteSymbol: z.string(),
   feeTier: z.number().nullable(),
   reserveToken: z.string(),

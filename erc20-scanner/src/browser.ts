@@ -7,6 +7,7 @@ import { getChainConfig } from './config.js';
 import { errorMessage } from './errors.js';
 import { BlockscoutClient } from './indexers/blockscout.js';
 import { FourByteClient } from './indexers/fourbyte.js';
+import { GeckoTerminalClient } from './indexers/geckoterminal.js';
 import { RoutescanClient } from './indexers/routescan.js';
 import { SourcifyClient } from './indexers/sourcify.js';
 import type { Logger } from './logger.js';
@@ -37,6 +38,8 @@ export interface BrowserScanPartial {
 
 export interface BrowserScanOptions {
   address: string;
+  /** Chain ID to scan. Defaults to Ethereum mainnet. */
+  chainId?: number;
   /** Comma-separated URLs are split by the UI before they reach this function. */
   rpcUrls?: string[];
   deepProbes?: boolean;
@@ -97,9 +100,9 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     throw new Error('The zero address is not a token.');
   }
 
-  const chain = getChainConfig(1);
+  const chain = getChainConfig(options.chainId ?? 1);
   const suppliedUrls = (options.rpcUrls ?? []).map((url) => url.trim()).filter(Boolean);
-  const rpcUrls = suppliedUrls.length > 0 ? suppliedUrls : defaultRpcUrls();
+  const rpcUrls = suppliedUrls.length > 0 ? suppliedUrls : defaultRpcUrls(chain.chainId);
   const deepProbes = options.deepProbes === true;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const progress = options.onProgress ?? (() => {});
@@ -142,7 +145,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
   }
 
   async function run(): Promise<BrowserScanResult> {
-    progress('Reading the latest Ethereum block, bytecode and token metadata…');
+    progress(`Reading the latest ${chain.name} block, bytecode and token metadata…`);
     const blockNumber = await rpc.getBlockNumber();
     const [block, code, initialMetadata] = await Promise.all([
       rpc.getBlock(blockNumber),
@@ -153,7 +156,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
 
     if (!block) throw new Error('The RPC endpoints did not return the latest block.');
     if (code === '0x') {
-      throw new Error('This address has no contract code on Ethereum mainnet. Paste the token contract, not a wallet.');
+      throw new Error(`This address has no contract code on ${chain.name} mainnet. Paste the token contract, not a wallet.`);
     }
     const blockTimestamp = Number(BigInt(block.timestamp));
     emitPartial({ stage: 'metadata', blockNumber, metadata: initialMetadata });
@@ -164,11 +167,29 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
       retries: 0,
       userAgent: USER_AGENT,
     });
-    // Routescan's public holder index is much faster than Blockscout's holder
-    // page and avoids its intermittent 500s. Start it before source analysis;
-    // every balance is still re-read from the contract below.
-    const routescan = new RoutescanClient({ timeoutMs: 3_000, logger, userAgent: USER_AGENT });
-    const indexedHoldersPromise = routescan.getTokenHolders(address, 50).catch(() => []);
+    // Routescan's public index is fast on Ethereum. It does not return holder
+    // rows on Base, where Blockscout normally does and supplies real tags. Pick
+    // the chain's working index and start it before source analysis; every
+    // balance is still re-read from the contract below.
+    const useBlockscoutHolders = chain.holderIndex === 'blockscout';
+    const routescan = useBlockscoutHolders
+      ? null
+      : new RoutescanClient({
+          chainId: chain.chainId,
+          baseUrl: chain.routescanBaseUrl ?? undefined,
+          timeoutMs: 3_000,
+          logger,
+          userAgent: USER_AGENT,
+        });
+    const indexedHoldersPromise = useBlockscoutHolders
+      ? blockscout.getTokenHolders(address, 1).catch(() => [])
+      : routescan!.getTokenHolders(address, 50).catch(() => []);
+    const gecko = chain.geckoterminalNetwork
+      ? new GeckoTerminalClient({ timeoutMs: 3_000, logger, userAgent: USER_AGENT })
+      : null;
+    const geckoInfoPromise = gecko && chain.geckoterminalNetwork
+      ? gecko.getTokenInfo(chain.geckoterminalNetwork, address).catch(() => null)
+      : Promise.resolve(null);
     const sourcify = new SourcifyClient({
       baseUrl: chain.sourcifyBaseUrl,
       logger,
@@ -243,11 +264,16 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
 
     const contractResult = await contractPromise;
     const contract = contractResult.facts;
-    const creatorInfo = await creatorPromise;
+    const [creatorInfo, geckoInfo] = await Promise.all([creatorPromise, geckoInfoPromise]);
     if (!contract.creation.deployer && creatorInfo?.creator_address_hash) {
       contract.creation.deployer = creatorInfo.creator_address_hash;
       contract.creation.notes.push(
         'Creator came from Blockscout address metadata; deployer history and token age were skipped in browser mode.',
+      );
+    } else if (!contract.creation.deployer && geckoInfo?.developerAddress) {
+      contract.creation.deployer = geckoInfo.developerAddress;
+      contract.creation.notes.push(
+        'Creator came from GeckoTerminal developer metadata; deployer history and token age were skipped in browser mode.',
       );
     }
     const state = contractResult.state;
@@ -264,7 +290,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
       creation: contract.creation,
       blockscout,
       prefetchedHolders: indexedHolders,
-      holderSource: 'routescan',
+      holderSource: useBlockscoutHolders ? 'blockscout' : 'routescan',
       skipTokenSummary: true,
       knownPools: liquidity.pools.map((pool) => ({
         address: pool.address,
@@ -274,6 +300,13 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
       ownerBalance: state.privileges.ownerTokenBalance ? BigInt(state.privileges.ownerTokenBalance) : null,
       includeHolders: true,
       useLogFallback: false,
+      aggregateHolders: geckoInfo
+        ? {
+            source: 'geckoterminal',
+            totalHolders: geckoInfo.totalHolders,
+            top10Percent: geckoInfo.top10Percent,
+          }
+        : undefined,
     });
     timings.holdersMs = Date.now() - holdersStarted;
     emitPartial({ stage: 'holders', blockNumber, holders });
@@ -293,7 +326,8 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     const limitations = [
       'Browser scan: trades use a single eth_call with state overrides, not an Anvil fork with signed transactions.',
       'Deployer history and token-age analysis were skipped in this browser scan; the creator address, when available, comes from Blockscout metadata.',
-      'Top holder addresses come from Routescan; every balance is re-read from the token contract at the pinned block.',
+      'Top holder addresses come from Routescan or Blockscout; every balance is re-read from the token contract at the pinned block.',
+      'When a holder API is unavailable, holder count and top-10 distribution come from GeckoTerminal and are labelled as indexed aggregate data.',
     ];
     if (!deepProbes) limitations.push('Deep block- and time-based tax probes were not run in this scan.');
 

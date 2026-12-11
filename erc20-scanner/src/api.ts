@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { z } from 'zod';
-import { listChains } from './config.js';
+import { listChains, SUPPORTED_CHAIN_IDS } from './config.js';
 import { errorMessage } from './errors.js';
 import { createLogger, type Logger } from './logger.js';
 import { Semaphore } from './utils/index.js';
@@ -26,6 +26,7 @@ export interface ApiServer {
 const ScanRequestSchema = z
   .object({
     address: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    chainId: z.number().int().refine((value) => SUPPORTED_CHAIN_IDS.includes(value), 'unsupported chainId').optional(),
     blockNumber: z.union([z.number().int().min(0), z.literal('latest')]).optional(),
     simulation: z.enum(['auto', 'fork', 'atomic', 'none']).optional(),
     deepProbes: z.boolean().optional(),
@@ -139,6 +140,14 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
         sendJson(response, 400, { error: { code: 'INVALID_ADDRESS', message: 'Invalid address' } });
         return;
       }
+      const chainParam = url.searchParams.get('chainId') ?? url.searchParams.get('chain');
+      const chainId = chainParam === null ? undefined : Number(chainParam);
+      if (chainId !== undefined && (!Number.isInteger(chainId) || !SUPPORTED_CHAIN_IDS.includes(chainId))) {
+        sendJson(response, 400, {
+          error: { code: 'INVALID_CHAIN', message: `chainId must be one of ${SUPPORTED_CHAIN_IDS.join(', ')}` },
+        });
+        return;
+      }
       const blockParam = url.searchParams.get('block');
       let blockNumber: number | 'latest' | undefined;
       if (blockParam && blockParam !== 'latest') {
@@ -164,6 +173,7 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
       try {
         const report = await runScan({
           address: match[1],
+          chainId,
           blockNumber,
           simulation: simulation as 'auto' | 'fork' | 'atomic' | 'none' | undefined,
           deepProbes: url.searchParams.get('deep') === '1' || url.searchParams.get('deep') === 'true',
@@ -185,6 +195,7 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
   async function runScan(input: z.infer<typeof ScanRequestSchema>): Promise<ScanReport> {
     const key = JSON.stringify({
       address: input.address.toLowerCase(),
+      chain: input.chainId ?? 1,
       block: input.blockNumber ?? 'latest',
       simulation: input.simulation ?? 'auto',
       deep: input.deepProbes ?? false,
@@ -199,6 +210,7 @@ export async function startApiServer(options: ApiServerOptions = {}): Promise<Ap
     }
     const report = await scanToken({
       address: input.address as ScanReport['token']['address'],
+      chainId: input.chainId,
       blockNumber: input.blockNumber,
       simulation: input.simulation,
       deepProbes: input.deepProbes,

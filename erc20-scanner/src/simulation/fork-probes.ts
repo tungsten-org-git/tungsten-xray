@@ -13,7 +13,13 @@ import {
   expectedSell,
   type ForkWallet,
 } from './fork-trades.js';
-import { encodeV2Call, readTokenBalance, type SimulationRoute } from './route.js';
+import {
+  encodeAerodromeCall,
+  encodeSlipstreamSwap,
+  encodeV2Call,
+  readTokenBalance,
+  type SimulationRoute,
+} from './route.js';
 
 export async function probeSameBlockSell(
   session: ForkSession,
@@ -26,15 +32,25 @@ export async function probeSameBlockSell(
   // sell from the same account at this block exposes cooldown-style guards.
   const block = await session.rpc.getBlockNumber();
   const data =
-    route.version === 'v2'
-      ? encodeV2Call('swapExactTokensForETHSupportingFeeOnTransferTokens', [
+    route.kind === 'aerodrome-v2'
+      ? encodeAerodromeCall('swapExactTokensForETHSupportingFeeOnTransferTokens', [
           amount,
           0n,
-          route.sellPath,
+          route.sellRoutes,
           seller,
           deadline,
         ])
-      : encodeV3SwapForProbe(route, seller, amount);
+      : route.kind === 'slipstream-v3'
+        ? encodeSlipstreamSwap(route.token, route.weth, route.tickSpacing ?? 0, seller, amount)
+        : route.version === 'v2'
+          ? encodeV2Call('swapExactTokensForETHSupportingFeeOnTransferTokens', [
+              amount,
+              0n,
+              route.sellPath,
+              seller,
+              deadline,
+            ])
+          : encodeV3SwapForProbe(route, seller, amount);
   try {
     await session.rpc.call({ from: seller, to: route.router, data }, block);
     return {
@@ -87,23 +103,27 @@ export async function probeForkLimits(
   const probes: LimitProbe[] = [];
   for (const amount of amounts) {
     const data =
-      route.version === 'v2'
-        ? encodeV2Call('swapExactETHForTokens', [0n, route.buyPath, probe, deadline])
-        : encodeFunctionData({
-            abi: ROUTER_ABI,
-            functionName: 'exactInputSingle',
-            args: [
-              {
-                tokenIn: route.weth,
-                tokenOut: route.token,
-                fee: route.feeTier ?? 0,
-                recipient: probe,
-                amountIn: amount,
-                amountOutMinimum: 0n,
-                sqrtPriceLimitX96: 0n,
-              },
-            ],
-          });
+      route.kind === 'aerodrome-v2'
+        ? encodeAerodromeCall('swapExactETHForTokens', [0n, route.buyRoutes, probe, deadline])
+        : route.kind === 'slipstream-v3'
+          ? encodeSlipstreamSwap(route.weth, route.token, route.tickSpacing ?? 0, probe, amount)
+          : route.version === 'v2'
+            ? encodeV2Call('swapExactETHForTokens', [0n, route.buyPath, probe, deadline])
+            : encodeFunctionData({
+                abi: ROUTER_ABI,
+                functionName: 'exactInputSingle',
+                args: [
+                  {
+                    tokenIn: route.weth,
+                    tokenOut: route.token,
+                    fee: route.feeTier ?? 0,
+                    recipient: probe,
+                    amountIn: amount,
+                    amountOutMinimum: 0n,
+                    sqrtPriceLimitX96: 0n,
+                  },
+                ],
+              });
     try {
       await session.rpc.call({ from: probe, to: route.router, data, value: `0x${amount.toString(16)}` }, latest);
       probes.push({ buyAmountEth: formatEther(amount), ok: true, reason: null });

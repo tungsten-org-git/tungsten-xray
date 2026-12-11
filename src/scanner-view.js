@@ -3,18 +3,32 @@
 import { copyFromButton } from './clipboard.js';
 import { copyPayload, renderLivePartial, renderReport, resetLivePartial } from './scanner-report.js';
 import { durationText, shortAddress, text, usd } from './scanner-format.js';
-import { isEthereumAddress, loadTokenList, searchTokens } from './token-search.js';
+import { isEvmAddress, loadTokenList, searchChainLabel, searchTokens } from './token-search.js';
 
-const PRESETS = {
-  USDC: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  UNI: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984',
-  PEPE: '0x6982508145454Ce325dDbE47a25d4ec3d2311933'
+const CHAINS = {
+  1: {
+    label: 'Ethereum',
+    rpcs: 'https://ethereum-rpc.publicnode.com,https://gateway.tenderly.co/public/mainnet',
+    placeholder: 'PEPE, Uniswap, Chainlink, Aave, or 0x…',
+    presets: {
+      USDC: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+      UNI: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984',
+      PEPE: '0x6982508145454Ce325dDbE47a25d4ec3d2311933'
+    }
+  },
+  8453: {
+    label: 'Base',
+    rpcs: 'https://base-rpc.publicnode.com,https://base.drpc.org',
+    placeholder: 'Aerodrome, Brett, USDC, or 0x…',
+    presets: {
+      USDC: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      AERO: '0x940181a94A35A4569E4529A3CDfB74e38FD98631',
+      BRETT: '0x532f27101965dd16442E59d40670FaF5eBB142E4'
+    }
+  }
 };
 
-const DEFAULT_RPCS = [
-  'https://ethereum-rpc.publicnode.com',
-  'https://gateway.tenderly.co/public/mainnet'
-].join(',');
+let activeChainId = 1;
 
 let running = false;
 let scannerModulePromise = null;
@@ -24,6 +38,7 @@ let searchRequest = 0;
 let suggestions = [];
 let suggestionIndex = -1;
 let activeScanAddress = '';
+let activeChain = 1;
 let scanGeneration = 0;
 
 const $ = id => document.getElementById(id);
@@ -90,7 +105,8 @@ function showSuggestionLoading() {
   if (!panel) return;
   suggestions = [];
   suggestionIndex = -1;
-  panel.innerHTML = '<div class="suggestion-empty"><span class="scanner-spinner" aria-hidden="true"></span> Searching Ethereum tokens…</div>';
+  panel.innerHTML = '<div class="suggestion-empty"><span class="scanner-spinner" aria-hidden="true"></span> Searching '
+    + text(searchChainLabel(activeChainId)) + ' tokens…</div>';
   panel.hidden = false;
   if (input) {
     input.setAttribute('aria-expanded', 'true');
@@ -135,13 +151,14 @@ function openSuggestions(items, query) {
   suggestions = items;
   suggestionIndex = -1;
 
+  const label = searchChainLabel(activeChainId);
   if (!items.length) {
-    panel.innerHTML = '<div class="suggestion-empty">No Ethereum token found for “' + text(query) + '”. Check the spelling or paste the contract address.</div>';
+    panel.innerHTML = '<div class="suggestion-empty">No ' + text(label) + ' token found for “' + text(query) + '”. Check the spelling or paste the contract address.</div>';
   } else {
-    panel.innerHTML = '<div class="suggestions-head" role="presentation"><span>Ethereum tokens</span>'
+    panel.innerHTML = '<div class="suggestions-head" role="presentation"><span>' + text(label) + ' tokens</span>'
       + '<span>' + items.length + ' match' + (items.length === 1 ? '' : 'es') + '</span></div>'
       + items.map((item, index) => suggestionMarkup(item, index)).join('')
-      + '<div class="suggestions-foot" role="presentation">DexScreener + Uniswap token list. Verify the contract before you trade.</div>';
+      + '<div class="suggestions-foot" role="presentation">DexScreener (chain: ' + text(label.toLowerCase()) + ') + Uniswap token list. Verify the contract before you trade.</div>';
   }
 
   panel.hidden = false;
@@ -186,7 +203,7 @@ async function runTokenSearch(query) {
   showSuggestionLoading();
 
   try {
-    const items = await searchTokens(query, { signal: controller.signal });
+    const items = await searchTokens(query, { chainId: activeChainId, signal: controller.signal });
     if (request !== searchRequest || controller.signal.aborted) return;
     if (input.value.trim() !== query) return;
     const wrap = input.closest('.token-search-wrap');
@@ -206,7 +223,7 @@ function scheduleSearch(options = {}) {
   searchController?.abort();
   searchRequest += 1;
 
-  if (isEthereumAddress(query) || query.length < 2) {
+  if (isEvmAddress(query) || query.length < 2) {
     closeSuggestions();
     return;
   }
@@ -236,11 +253,12 @@ async function runScan() {
     return;
   }
 
+  const chain = CHAINS[activeChainId] || CHAINS[1];
   const rpcUrls = String(rpcInput ? rpcInput.value : '')
     .split(',')
     .map(value => value.trim())
     .filter(Boolean);
-  if (rpcUrls.length === 0) rpcUrls.push(...DEFAULT_RPCS.split(','));
+  if (rpcUrls.length === 0) rpcUrls.push(...chain.rpcs.split(','));
   const invalid = rpcUrls.find(value => !/^https?:\/\//i.test(value));
   if (invalid) {
     clearError();
@@ -252,6 +270,7 @@ async function runScan() {
   scanGeneration += 1;
   const generation = scanGeneration;
   activeScanAddress = address;
+  activeChain = activeChainId;
   resetLivePartial();
   scanButton.disabled = true;
   scanButton.textContent = 'Scanning…';
@@ -264,13 +283,14 @@ async function runScan() {
     const scanner = await loadScannerModule();
     const result = await scanner.scanTokenBrowser({
       address,
+      chainId: activeChain,
       rpcUrls,
       deepProbes: Boolean(deepInput && deepInput.checked),
       onProgress: message => {
         if (generation === scanGeneration) setStatus(message, true);
       },
       onPartial: partial => {
-        if (generation === scanGeneration) renderLivePartial(partial, activeScanAddress);
+        if (generation === scanGeneration) renderLivePartial(partial, activeScanAddress, activeChain);
       }
     });
     if (generation !== scanGeneration) return;
@@ -300,6 +320,11 @@ export function wireScanner() {
     tab.addEventListener('click', warmScanner);
   });
 
+  document.querySelectorAll('[data-chain-id]').forEach(button => {
+    button.addEventListener('click', () => setChain(Number(button.dataset.chainId)));
+  });
+  setChain(1);
+
   scanButton.addEventListener('click', () => {
     closeSuggestions();
     runScan().catch(error => showError(error && error.message ? error.message : String(error)));
@@ -308,7 +333,7 @@ export function wireScanner() {
   addressInput.addEventListener('input', () => scheduleSearch());
   addressInput.addEventListener('focus', () => {
     const query = addressInput.value.trim();
-    if (panel && panel.hidden && !isEthereumAddress(query) && query.length >= 2) {
+    if (panel && panel.hidden && !isEvmAddress(query) && query.length >= 2) {
       scheduleSearch({ immediate: true });
     }
   });
@@ -368,7 +393,7 @@ export function wireScanner() {
 
   document.querySelectorAll('.preset-row [data-preset]').forEach(button => {
     button.addEventListener('click', () => {
-      const preset = PRESETS[button.dataset.preset];
+      const preset = CHAINS[activeChainId].presets[button.dataset.preset];
       if (!preset) return;
       addressInput.value = preset;
       closeSuggestions();
@@ -377,5 +402,55 @@ export function wireScanner() {
   });
 
   const rpcInput = $('scannerRpc');
-  if (rpcInput && !rpcInput.value.trim()) rpcInput.value = DEFAULT_RPCS;
+  if (rpcInput && !rpcInput.value.trim()) rpcInput.value = CHAINS[1].rpcs;
+}
+
+/** Switch the Token Analysis form between Ethereum and Base. */
+function setChain(chainId) {
+  const next = CHAINS[chainId] ? chainId : 1;
+  const previous = CHAINS[activeChainId];
+  const addressInput = $('scannerAddress');
+  const rpcInput = $('scannerRpc');
+  const wasPreset = addressInput
+    && Object.values(previous.presets).some(address => address.toLowerCase() === addressInput.value.trim().toLowerCase());
+  activeChainId = next;
+  const chain = CHAINS[next];
+
+  document.querySelectorAll('[data-chain-id]').forEach(button => {
+    const active = Number(button.dataset.chainId) === next;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-checked', active ? 'true' : 'false');
+  });
+
+  if (addressInput) {
+    addressInput.placeholder = chain.placeholder;
+    addressInput.setAttribute('aria-label', 'Token name, symbol or contract address on ' + chain.label);
+    if (wasPreset) addressInput.value = '';
+  }
+  const suggestions = $('scannerSuggestions');
+  if (suggestions) suggestions.setAttribute('aria-label', chain.label + ' token matches');
+
+  document.querySelectorAll('.preset-row [data-preset]').forEach((button, index) => {
+    const keys = Object.keys(chain.presets);
+    const key = keys[index];
+    if (!key) {
+      button.hidden = true;
+      return;
+    }
+    button.hidden = false;
+    button.dataset.preset = key;
+    button.textContent = key;
+    button.title = chain.label + ' preset';
+    button.setAttribute('aria-label', 'Scan ' + key + ' on ' + chain.label);
+  });
+
+  if (rpcInput) rpcInput.value = chain.rpcs;
+  const empty = document.querySelector('#scannerReport .scanner-empty');
+  if (empty) {
+    empty.textContent = 'Pick ' + (chain.label === 'Ethereum' ? 'an' : 'a') + ' ' + chain.label + ' preset, search by name, or paste a token address. '
+      + 'The report shows taxes, honeypot status, ownership and proxy flags, top holders and liquidity health.';
+  }
+  closeSuggestions();
+  setStatus('', false);
+  clearError();
 }

@@ -14,7 +14,7 @@ export type { SimulateInputs, SimulationMode } from './simulation/simulate.js';
 export { runAtomicSimulation } from './simulation/atomic.js';
 export { runForkSimulation } from './simulation/deep.js';
 export { JsonRpcClient, defaultRpcUrls } from './rpc.js';
-export { getChainConfig, listChains, SUPPORTED_CHAIN_IDS, ETHEREUM } from './config.js';
+export { getChainConfig, listChains, SUPPORTED_CHAIN_IDS, ETHEREUM, BASE } from './config.js';
 export type { ChainConfig } from './config.js';
 export { createLogger, ConsoleLogger, SilentLogger } from './logger.js';
 export type { Logger, LogLevel } from './logger.js';

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ETHEREUM } from '../../src/config.js';
-import { encodeV2Call, encodeV3Swap, chooseSimulationRoute } from '../../src/simulation/route.js';
+import { BASE, ETHEREUM } from '../../src/config.js';
+import {
+  encodeAerodromeCall,
+  encodeSlipstreamQuote,
+  encodeSlipstreamSwap,
+  encodeV2Call,
+  encodeV3Swap,
+  chooseSimulationRoute,
+} from '../../src/simulation/route.js';
 import {
   detectLimitReason,
   setBaselineDynamicTax,
@@ -16,6 +23,8 @@ import { tokenScannerSimulator } from '../../src/simulation/helper-artifact.gene
 const TOKEN = '0x6982508145454Ce325dDbE47a25d4ec3d2311933' as const;
 const WETH = ETHEREUM.wrappedNative;
 const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' as const;
+const BASE_TOKEN = '0x940181a94A35A4569E4529A3CDfB74e38FD98631' as const;
+const BASE_WETH = BASE.wrappedNative;
 
 function pool(overrides: Partial<LiquidityPool>): LiquidityPool {
   return {
@@ -120,6 +129,79 @@ describe('route selection', () => {
     ).toBe('0x7ff36ab5');
     expect(encodeV2Call('swapExactTokensForETHSupportingFeeOnTransferTokens', [1n, 0n, [TOKEN, WETH], TOKEN, 1n]).slice(0, 10)).toBe('0x791ac947');
     expect(encodeV3Swap(WETH, TOKEN, 3000, TOKEN, 1n).slice(0, 10)).toBe('0x04e45aaf');
+  });
+
+  it('selects an Aerodrome volatile WETH route with the Aerodrome router', () => {
+    const route = chooseSimulationRoute(
+      liquidity([
+        pool({
+          dex: 'Aerodrome V2 (volatile)',
+          poolKind: 'aerodrome-v2',
+          stable: false,
+          quoteToken: BASE_WETH,
+          liquidityUsd: 100_000,
+        }),
+      ]),
+      BASE,
+      BASE_TOKEN,
+    );
+    expect(route?.kind).toBe('aerodrome-v2');
+    expect(route?.router).toBe(BASE.v2[1]?.router);
+    expect(route?.stable).toBe(false);
+    expect(route?.buyRoutes).toEqual([
+      {
+        from: BASE_WETH,
+        to: BASE_TOKEN,
+        stable: false,
+        factory: BASE.v2[1]?.factory,
+      },
+    ]);
+    expect(route?.sellRoutes[0]?.from).toBe(BASE_TOKEN);
+    expect(route?.sellRoutes[0]?.to).toBe(BASE_WETH);
+  });
+
+  it('selects a Slipstream WETH route with tick spacing', () => {
+    const route = chooseSimulationRoute(
+      liquidity([
+        pool({
+          version: 'v3',
+          dex: 'Aerodrome Slipstream (tick spacing 200)',
+          poolKind: 'slipstream-v3',
+          feeTier: null,
+          tickSpacing: 200,
+          quoteToken: BASE_WETH,
+          liquidityUsd: 100_000,
+        }),
+      ]),
+      BASE,
+      BASE_TOKEN,
+    );
+    expect(route?.kind).toBe('slipstream-v3');
+    expect(route?.router).toBe(BASE.v3[1]?.router02);
+    expect(route?.quoter).toBe(BASE.v3[1]?.quoterV2);
+    expect(route?.tickSpacing).toBe(200);
+    expect(route?.feeTier).toBeNull();
+  });
+
+  it('encodes Aerodrome and Slipstream selectors that match the live ABIs', () => {
+    const routes = [{ from: BASE_WETH, to: BASE_TOKEN, stable: false, factory: BASE.v2[1]?.factory }];
+    expect(encodeAerodromeCall('getAmountsOut', [1n, routes]).slice(0, 10)).toBe('0x5509a1ac');
+    expect(
+      encodeAerodromeCall('swapExactETHForTokens', [0n, routes, BASE_TOKEN, 1n]).slice(0, 10),
+    ).toBe('0x903638a4');
+    expect(
+      encodeAerodromeCall('swapExactTokensForETHSupportingFeeOnTransferTokens', [1n, 0n, routes, BASE_TOKEN, 1n]).slice(0, 10),
+    ).toBe('0x12bc3aca');
+    expect(encodeSlipstreamQuote(BASE_WETH, BASE_TOKEN, 1n, 200).slice(0, 10)).toBe('0x9e7defe6');
+    expect(encodeSlipstreamSwap(BASE_WETH, BASE_TOKEN, 200, BASE_TOKEN, 1n).slice(0, 10)).toBe('0xf59a7099');
+  });
+
+  it('ships atomic lifecycle functions for Aerodrome and Slipstream', () => {
+    for (const name of ['aerodromeLifecycle', 'slipstreamLifecycle']) {
+      expect(
+        tokenScannerSimulator.abi.find((entry) => entry.type === 'function' && entry.name === name),
+      ).toBeTruthy();
+    }
   });
 
   it('passes the selected V2 quote path to the atomic helper', () => {

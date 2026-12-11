@@ -1,6 +1,6 @@
 import { encodeAbiParameters, formatUnits } from 'viem';
 import type { Address, Hex } from 'viem';
-import type { ChainConfig, StablecoinConfig, V2Deployment, V3Deployment } from '../config.js';
+import type { ChainConfig, DexKind, StablecoinConfig, V2Deployment, V3Deployment } from '../config.js';
 import { BURN_ADDRESSES, BURN_ADDRESS_SET, LOCKER_TAG_PATTERN } from '../config.js';
 import { decodeSingleAddress, decodeSingleUint, percent, round, sameAddress } from '../utils/index.js';
 import type { BlockscoutClient } from '../indexers/blockscout.js';
@@ -8,7 +8,9 @@ import type { JsonRpcClient } from '../rpc.js';
 import type { LpHolder, LiquidityFacts, LiquidityPool, TokenMetadata } from '../types.js';
 
 const GET_PAIR_SELECTOR = '0xe6a43905';
+const AERODROME_GET_POOL_SELECTOR = '0x79bc57d5';
 const GET_POOL_SELECTOR = '0x1698ee82';
+const SLIPSTREAM_GET_POOL_SELECTOR = '0x28af8d0b';
 const TOKEN0_SELECTOR = '0x0dfe1681';
 const TOKEN1_SELECTOR = '0xd21220a7';
 const GET_RESERVES_SELECTOR = '0x0902f1ac';
@@ -33,9 +35,12 @@ export interface LiquidityInputs {
 interface CandidatePool {
   dex: V2Deployment | V3Deployment;
   version: 'v2' | 'v3';
+  kind: DexKind;
   address: Address;
   quote: StablecoinConfig | { symbol: 'WETH'; address: Address; decimals: 18 };
   feeTier: number | null;
+  tickSpacing: number | null;
+  stable: boolean | null;
 }
 
 export async function analyzeLiquidity(inputs: LiquidityInputs): Promise<LiquidityFacts> {
@@ -73,12 +78,13 @@ export async function analyzeLiquidity(inputs: LiquidityInputs): Promise<Liquidi
   const totalLiquidityUsd = pools.reduce((sum, pool) => sum + (pool.liquidityUsd ?? 0), 0) || null;
 
   if (pools.length === 0) {
-    limitations.push('No Uniswap V2, SushiSwap V2 or Uniswap V3 pool was found for WETH/USDC/USDT/DAI.');
+    const discovered = [...chain.v2, ...chain.v3].map((dex) => dex.name).join(', ');
+    limitations.push(`No configured pool was found for WETH or a configured stablecoin on ${discovered}.`);
   } else {
     limitations.push('Pool discovery covers only the configured factories and quote tokens; long-tail DEXes are not enumerated.');
   }
   if (pools.some((pool) => pool.version === 'v3')) {
-    limitations.push('V3 liquidity is estimated from the pool quote balance; it is not a locked-liquidity measurement.');
+    limitations.push('V3 and Slipstream liquidity is estimated from the pool quote balance; it is not a locked-liquidity measurement.');
   }
   if (quoteUsd.ETH === undefined) {
     limitations.push('Chainlink ETH/USD was unavailable; USD liquidity for WETH pairs is unknown.');
@@ -108,13 +114,45 @@ async function discoverPools(
   quotes: Array<{ address: Address; symbol: string; decimals: number }>,
   blockNumber: number,
 ): Promise<CandidatePool[]> {
-  const v2Requests: Array<{ dex: V2Deployment; quote: (typeof quotes)[number]; callIndex: number }> = [];
-  const v3Requests: Array<{ dex: V3Deployment; quote: (typeof quotes)[number]; feeTier: number; callIndex: number }> = [];
+  const v2Requests: Array<{
+    dex: V2Deployment;
+    quote: (typeof quotes)[number];
+    stable: boolean | null;
+    callIndex: number;
+  }> = [];
+  const v3Requests: Array<{
+    dex: V3Deployment;
+    quote: (typeof quotes)[number];
+    feeTier: number | null;
+    tickSpacing: number | null;
+    callIndex: number;
+  }> = [];
   const calls: Array<{ method: string; params: unknown[] }> = [];
 
   for (const dex of chain.v2) {
+    const kind = dex.kind ?? 'uniswap-v2';
     for (const quote of quotes) {
       if (sameAddress(token, quote.address)) continue;
+      if (kind === 'aerodrome-v2') {
+        for (const stable of dex.stableVariants ?? [false, true]) {
+          const callIndex = calls.length;
+          calls.push({
+            method: 'eth_call',
+            params: [
+              {
+                to: dex.factory,
+                data: `${AERODROME_GET_POOL_SELECTOR}${encodeAbiParameters(
+                  [{ type: 'address' }, { type: 'address' }, { type: 'bool' }],
+                  [token, quote.address, stable],
+                ).slice(2)}`,
+              },
+              blockTag(blockNumber),
+            ],
+          });
+          v2Requests.push({ dex, quote, stable, callIndex });
+        }
+        continue;
+      }
       const callIndex = calls.length;
       calls.push({
         method: 'eth_call',
@@ -126,17 +164,38 @@ async function discoverPools(
               [token, quote.address],
             ).slice(2)}`,
           },
-          `0x${blockNumber.toString(16)}`,
+          blockTag(blockNumber),
         ],
       });
-      v2Requests.push({ dex, quote, callIndex });
+      v2Requests.push({ dex, quote, stable: null, callIndex });
     }
   }
 
   for (const dex of chain.v3) {
+    const kind = dex.kind ?? 'uniswap-v3';
     for (const quote of quotes) {
       if (sameAddress(token, quote.address)) continue;
-      for (const feeTier of dex.feeTiers) {
+      if (kind === 'slipstream-v3') {
+        for (const tickSpacing of dex.tickSpacings ?? []) {
+          const callIndex = calls.length;
+          calls.push({
+            method: 'eth_call',
+            params: [
+              {
+                to: dex.factory,
+                data: `${SLIPSTREAM_GET_POOL_SELECTOR}${encodeAbiParameters(
+                  [{ type: 'address' }, { type: 'address' }, { type: 'int24' }],
+                  [token, quote.address, tickSpacing],
+                ).slice(2)}`,
+              },
+              blockTag(blockNumber),
+            ],
+          });
+          v3Requests.push({ dex, quote, feeTier: null, tickSpacing, callIndex });
+        }
+        continue;
+      }
+      for (const feeTier of dex.feeTiers ?? []) {
         const callIndex = calls.length;
         calls.push({
           method: 'eth_call',
@@ -148,10 +207,10 @@ async function discoverPools(
                 [token, quote.address, feeTier],
               ).slice(2)}`,
             },
-            `0x${blockNumber.toString(16)}`,
+            blockTag(blockNumber),
           ],
         });
-        v3Requests.push({ dex, quote, feeTier, callIndex });
+        v3Requests.push({ dex, quote, feeTier, tickSpacing: null, callIndex });
       }
     }
   }
@@ -167,9 +226,12 @@ async function discoverPools(
       candidates.push({
         dex: request.dex,
         version: 'v2',
+        kind: request.dex.kind ?? 'uniswap-v2',
         address: pair,
         quote: request.quote as CandidatePool['quote'],
         feeTier: null,
+        tickSpacing: null,
+        stable: request.stable,
       });
     }
   }
@@ -180,9 +242,12 @@ async function discoverPools(
       candidates.push({
         dex: request.dex,
         version: 'v3',
+        kind: request.dex.kind ?? 'uniswap-v3',
         address: pool,
         quote: request.quote as CandidatePool['quote'],
         feeTier: request.feeTier,
+        tickSpacing: request.tickSpacing,
+        stable: null,
       });
     }
   }
@@ -190,7 +255,7 @@ async function discoverPools(
   const codeResults = await rpc.batch<Hex>(
     candidates.map((candidate) => ({
       method: 'eth_getCode',
-      params: [candidate.address, `0x${blockNumber.toString(16)}`],
+      params: [candidate.address, blockTag(blockNumber)],
     })),
   );
   return candidates.filter((_candidate, index) => {
@@ -240,8 +305,14 @@ async function readV2Pool(
     ? await analyzeLpToken(inputs, candidate.address, lpTotalSupply, inputs.includeLpHolders !== false)
     : { burnedPercent: null, lockedPercent: null, holders: [], notes: ['LP total supply is unavailable.'] };
 
+  const stableLabel = candidate.stable === true ? ' (stable)' : candidate.stable === false ? ' (volatile)' : '';
+  const notes = [...lp.notes, 'V2 reserves are read from getReserves() at the pinned block.'];
+  if (candidate.stable !== null) {
+    notes.push(`Aerodrome pool type: ${candidate.stable ? 'stable' : 'volatile'}.`);
+  }
+
   return {
-    dex: candidate.dex.name,
+    dex: `${candidate.dex.name}${stableLabel}`,
     version: 'v2',
     address: candidate.address,
     quoteToken: candidate.quote.address,
@@ -259,7 +330,10 @@ async function readV2Pool(
       reserveToken !== null && inputs.totalSupply && inputs.totalSupply > 0n
         ? percent(reserveToken, inputs.totalSupply)
         : null,
-    notes: [...lp.notes, 'V2 reserves are read from getReserves() at the pinned block.'],
+    notes,
+    poolKind: candidate.kind,
+    stable: candidate.stable,
+    tickSpacing: null,
   };
 }
 
@@ -317,8 +391,13 @@ async function readV3Pool(
 
   if ((liquidity === 0n || liquidity === null) && (reserveQuote ?? 0n) === 0n) return null;
 
+  const dexLabel =
+    candidate.kind === 'slipstream-v3'
+      ? `${candidate.dex.name} (tick spacing ${candidate.tickSpacing ?? '?'})`
+      : `${candidate.dex.name} (${((candidate.feeTier ?? 0) / 10_000).toFixed(2)}% fee)`;
+
   return {
-    dex: `${candidate.dex.name} (${(((candidate.feeTier ?? 0) / 10_000) * 100).toFixed(2)}% fee)`,
+    dex: dexLabel,
     version: 'v3',
     address: candidate.address,
     quoteToken: candidate.quote.address,
@@ -338,8 +417,11 @@ async function readV3Pool(
         : null,
     notes: [
       `Active liquidity: ${(liquidity ?? 0n).toString()} units.`,
-      'V3 concentrated liquidity has no transferable LP token; burn/lock percentages do not apply.',
+      'Concentrated liquidity has no transferable LP token; burn/lock percentages do not apply.',
     ],
+    poolKind: candidate.kind,
+    stable: null,
+    tickSpacing: candidate.tickSpacing,
   };
 }
 
@@ -505,7 +587,7 @@ async function readQuotePrices(
   chain: ChainConfig,
   blockNumber: number,
 ): Promise<Record<string, number>> {
-  const prices: Record<string, number> = { USDC: 1, USDT: 1, DAI: 1 };
+  const prices: Record<string, number> = { USDC: 1, USDT: 1, DAI: 1, USDbC: 1 };
   try {
     const [ethData, daiData] = await Promise.all([
       readChainlink(rpc, chain.chainlinkEthUsd, blockNumber),

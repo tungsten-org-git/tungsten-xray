@@ -312,3 +312,56 @@ confirmed by a command, not by reading code alone.
   Copy buttons showed `Copied!`, set the live region to
   `Copied to clipboard.`, and the report offered 17–19 copy controls depending
   on the token data.
+
+### 15. Base Mainnet (8453) end-to-end
+
+- Added `BASE` to the declarative registry in `src/config.ts`: WETH
+  `0x4200…0006`, Multicall3 `0xcA11…CA11`, USDC `0x8335…2913`, USDbC
+  `0xd9aA…b6CA`, official Uniswap V2/V3, Aerodrome V2 volatile/stable and
+  Aerodrome Slipstream. Each deployment names its DEX family; the analysis and
+  simulation layers read the registry instead of assuming Ethereum addresses.
+- RPC defaults are chain-aware. `BASE_RPC_URLS` and `BASE_RPC_URL` override
+  `base-rpc.publicnode.com`, `base.drpc.org` and `mainnet.base.org`, which were
+  checked live for CORS, `eth_call` state overrides and latency. PublicNode is
+  primary; dRPC is the first failover. `base.nodely.dev` and
+  `rpc.baseazul.dev` also answered but are not in the default pool.
+- Aerodrome V2 uses `getPool(address,address,bool stable)` and the stable flag
+  in the Route tuple. Slipstream uses `getPool(address,address,int24)` and each
+  live tick spacing (`1, 10, 50, 100, 200, 2000`). The atomic helper was
+  rebuilt with `aerodromeLifecycle` and `slipstreamLifecycle`; fork and deep
+  paths use the same route selection.
+- Indexers: Sourcify v2 with `chainId 8453`, Base Blockscout, optional Basescan
+  v2 and GeckoTerminal. Routescan's Base holder endpoint returns HTTP 400, so
+  the browser now reads the Base Blockscout holder page directly through the
+  registry's `holderIndex`. It returned real tagged rows (for AERO the first is
+  `Aerodrome: Voting Escrow`) and every balance is re-read on-chain. If the
+  holder page is unavailable, GeckoTerminal supplies the labeled aggregate
+  holder count and top-10 share; accounts can never be tagged from that
+  aggregate.
+- Holder concentration now excludes locked supply as well as pools and burns.
+  AERO's former 91.33% top-10 was mostly the VotingEscrow contract; after the
+  correction it is 1.32% and the token is LOW RISK rather than CAUTION.
+- UI: responsive Ethereum/Base pills, Base presets USDC/AERO/BRETT, chain-aware
+  placeholder and RPC defaults, Basescan and Base Blockscout links. The 250 ms
+  search filters DexScreener by `chainId === "base"`, adds the Uniswap token
+  list and a curated Base list; typing `Brett` returned only the BRETT contract
+  `0x532f…42E4` as listed.
+- Live CLI Base scans: AERO, USDC and BRETT found pools on Aerodrome and
+  Uniswap; the atomic simulation completed with buy and sell both successful,
+  0.00% tax and `honeypot: false` for all three.
+- Live browser checks after the final rebuild (signed preview, PublicNode):
+  AERO 3.4 s, LOW 19/100, 24 pools, top-10 1.32%, 730,532 indexed holders;
+  USDC 3.5 s, HIGH 55/100 (mint and blacklist), top-10 28.39%, 13,351,099
+  holders; BRETT 2.0 s, LOW 6/100, top-10 30.61%, 911,175 holders. All three
+  showed 0.00% buy/sell tax and no honeypot. Base scans made zero Routescan
+  holder requests. At 390 px the page had no horizontal overflow, the chain
+  pills, presets and report stayed inside the viewport.
+- Ethereum regression in the same browser session: switching back to Ethereum
+  and scanning USDC produced Etherscan links, completed buy/sell simulation at
+  0.00% tax, and kept the expected HIGH RISK mint/blacklist findings.
+- API: `GET /v1/chains` listed Ethereum and Base; `POST /v1/scan` with
+  `chainId: 8453`, simulation `none` and holders off returned HTTP 200 with
+  `chainId: 8453`, `chainName: Base` and token AERO in 10.2 s.
+- Checks: `npm run typecheck`, `npm run lint` and `npm run build:web` pass;
+  `npm test` is 119 passed and 5 live-only skipped; the focused Base plus
+  routing suite is 26/26.

@@ -6,6 +6,7 @@ import { errorMessage } from './errors.js';
 import type { LogLevel } from './logger.js';
 import { renderReport } from './report/text.js';
 import { TOOL_VERSION } from './report/builder.js';
+import { SUPPORTED_CHAIN_IDS } from './config.js';
 import { scanToken } from './scanner.js';
 import type { ScanReport } from './types.js';
 
@@ -14,6 +15,7 @@ const SIMULATION_MODES = ['auto', 'fork', 'atomic', 'none'] as const;
 
 interface ScanCliOptions {
   json?: string;
+  chain: string;
   block?: string;
   rpc?: string;
   simulation: string;
@@ -31,7 +33,7 @@ const program = new Command();
 
 program
   .name('erc20-scanner')
-  .description('ERC-20 token security and due-diligence scanner for Ethereum mainnet')
+  .description('ERC-20 token security and due-diligence scanner for Ethereum and Base mainnet')
   .version(TOOL_VERSION, '--version', 'print the scanner version')
   .showHelpAfterError();
 
@@ -40,8 +42,9 @@ program
   .description('scan one token and print a risk report')
   .argument('<address>', 'ERC-20 contract address')
   .option('--json <file>', 'write the JSON report to a file, or "-" for stdout only')
+  .option('--chain <id>', 'chain ID to scan: 1 (Ethereum) or 8453 (Base)', '1')
   .option('--block <number>', 'pin the scan to a historical block number')
-  .option('--rpc <urls>', 'comma-separated RPC endpoints (overrides ETH_RPC_URLS)')
+  .option('--rpc <urls>', 'comma-separated RPC endpoints (overrides ETH_RPC_URLS or BASE_RPC_URLS)')
   .addOption(
     new Option('--simulation <mode>', 'trade simulation mode')
       .choices([...SIMULATION_MODES])
@@ -119,6 +122,7 @@ async function runScan(address: string, options: ScanCliOptions): Promise<number
   const logLevel = parseLogLevel(options.logLevel);
   const timeoutMs = Number(options.timeout);
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) throw new Error(`Invalid timeout: ${options.timeout}`);
+  const chainId = parseChainId(options.chain);
   const blockNumber = parseBlock(options.block);
   const rpcUrls = options.rpc
     ? options.rpc
@@ -129,6 +133,7 @@ async function runScan(address: string, options: ScanCliOptions): Promise<number
 
   const report = await scanToken({
     address: address as ScanReport['token']['address'],
+    chainId,
     blockNumber,
     rpcUrls,
     simulation: options.simulation as (typeof SIMULATION_MODES)[number],
@@ -157,6 +162,14 @@ async function runScan(address: string, options: ScanCliOptions): Promise<number
   }
 
   return failOnExitCode(report, options.failOn);
+}
+
+function parseChainId(value: string): number {
+  const chainId = Number(value);
+  if (!Number.isInteger(chainId) || !SUPPORTED_CHAIN_IDS.includes(chainId)) {
+    throw new Error(`Unsupported chain ID: ${value}. Use one of ${SUPPORTED_CHAIN_IDS.join(', ')}`);
+  }
+  return chainId;
 }
 
 function parseBlock(value: string | undefined): number | 'latest' | undefined {

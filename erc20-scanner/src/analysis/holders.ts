@@ -34,6 +34,8 @@ export interface HolderAnalysisInputs {
   useLogFallback?: boolean;
   /** Browser scans trust Blockscout's is_contract flag instead of extra getCode calls. */
   verifyHolderCode?: boolean;
+  /** Keyless aggregate distribution used when no holder page is available. */
+  aggregateHolders?: HolderFacts['aggregate'];
 }
 
 interface Candidate {
@@ -56,7 +58,7 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
     return emptyHolders(totalSupply, ['Holder analysis was disabled by the caller.']);
   }
 
-  const [blockscoutToken, indexedHolders] = await Promise.all([
+  const [blockscoutToken, initialHolders] = await Promise.all([
     inputs.blockscout && inputs.skipTokenSummary !== true
       ? inputs.blockscout.getToken(inputs.address)
       : Promise.resolve(null),
@@ -66,42 +68,51 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
         ? inputs.blockscout.getTokenHolders(inputs.address, 1)
         : Promise.resolve([]),
   ]);
+  let indexedHolders = initialHolders;
+  let holderSource = inputs.holderSource;
+  // A fast index can have no row for a chain or token. Fall back to the
+  // explorer holder page instead of dropping holder evidence entirely.
+  if (indexedHolders.length === 0 && inputs.blockscout && inputs.prefetchedHolders !== undefined) {
+    indexedHolders = await inputs.blockscout.getTokenHolders(inputs.address, 1);
+    if (indexedHolders.length > 0) holderSource = 'blockscout';
+  }
   if (inputs.blockscout && indexedHolders.length === 0) {
     limitations.push('Blockscout returned no holder page for this token.');
   }
   const totalHolders = blockscoutToken?.holders
     ? Number(blockscoutToken.holders)
-    : indexedHolders.length > 0
-      ? indexedHolders.length
-      : null;
+    : inputs.aggregateHolders?.totalHolders ?? (indexedHolders.length > 0 ? indexedHolders.length : null);
 
   let candidates: Candidate[] = indexedHolders.map((item) => ({
     address: item.address.hash,
     blockscout: item.address,
     tags: tagNames(item.address.metadata?.tags),
   }));
-  let source: HolderFacts['source'] = candidates.length > 0 ? (inputs.holderSource ?? 'blockscout') : 'none';
+  let source: HolderFacts['source'] = candidates.length > 0 ? (holderSource ?? 'blockscout') : 'none';
   let coverage: HolderFacts['coverage'] = candidates.length > 0 ? 'full' : 'unavailable';
 
   if (candidates.length === 0) {
     if (inputs.useLogFallback === false) {
       const sourceName = inputs.holderSource === 'routescan' ? 'Routescan' : 'Blockscout';
       limitations.push(`The ${sourceName} holder lookup returned no rows; the on-chain transfer-log fallback was skipped in browser mode.`);
-      return emptyHolders(totalSupply, limitations);
+      source = inputs.aggregateHolders ? 'geckoterminal' : 'none';
+      coverage = inputs.aggregateHolders ? 'partial' : 'unavailable';
+      if (!inputs.aggregateHolders) return emptyHolders(totalSupply, limitations);
+    } else {
+      const logResult = await scanTransferLogs(inputs);
+      candidates = [...logResult.balances.entries()].map(([address, value]) => ({
+        address: address as Address,
+        value,
+        tags: [],
+      }));
+      source = candidates.length > 0 ? 'onchain_logs' : 'none';
+      coverage = logResult.complete ? 'full' : logResult.scanned ? 'partial' : 'unavailable';
+      limitations.push(...logResult.limitations);
+      if (logResult.totalHolders > 0) {
+        limitations.push(`Log scan observed ${logResult.totalHolders} distinct holders; this is not a full holder registry.`);
+      }
     }
-    const logResult = await scanTransferLogs(inputs);
-    candidates = [...logResult.balances.entries()].map(([address, value]) => ({
-      address: address as Address,
-      value,
-      tags: [],
-    }));
-    source = candidates.length > 0 ? 'onchain_logs' : 'none';
-    coverage = logResult.complete ? 'full' : logResult.scanned ? 'partial' : 'unavailable';
-    limitations.push(...logResult.limitations);
-    if (logResult.totalHolders > 0) {
-      limitations.push(`Log scan observed ${logResult.totalHolders} distinct holders; this is not a full holder registry.`);
-    }
-  } else if (inputs.holderSource === 'routescan') {
+  } else if (holderSource === 'routescan') {
     limitations.push('Top holder addresses come from Routescan; every listed balance is re-read from the contract at the pinned block.');
   } else {
     limitations.push('Top holders are indexed by Blockscout, then every listed balance is re-read from the contract at the pinned block.');
@@ -206,9 +217,19 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
     return sum + (result?.ok ? result.value ?? 0n : 0n);
   }, 0n);
 
+  if (inputs.aggregateHolders?.top10Percent !== null && inputs.aggregateHolders?.top10Percent !== undefined && source === 'geckoterminal') {
+    limitations.push(
+      `GeckoTerminal reports the top 10 addresses hold ${inputs.aggregateHolders.top10Percent.toFixed(2)}% of supply; that index includes pools, lockers and burn addresses.`,
+    );
+    limitations.push('The contract still reads the known pool, burn and owner balances on-chain; smaller holders are not enumerated.');
+  }
+
   const topTenSum = holders.reduce((sum, holder) => sum + BigInt(holder.balance), 0n);
+  // Locked supply (veTokens, treasury escrows) is not part of the freely
+  // circulating float. Counting it as a whale wallet made AERO look risky even
+  // though 90% of its supply sits in the protocol's voting escrow.
   const excludingPoolsBurns = holders
-    .filter((holder) => holder.kind !== 'AMM_POOL' && holder.kind !== 'BURN')
+    .filter((holder) => holder.kind !== 'AMM_POOL' && holder.kind !== 'BURN' && holder.kind !== 'LOCKER')
     .reduce((sum, holder) => sum + BigInt(holder.balance), 0n);
   const unlabeled = holders
     .filter((holder) => holder.kind === 'EOA' || holder.kind === 'CONTRACT' || holder.kind === 'UNKNOWN')
@@ -249,6 +270,7 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
     burnedSupply: burnedSupply.toString(),
     circulatingSupply: circulatingSupply.toString(),
     poolSupply: poolSupply.toString(),
+    aggregate: inputs.aggregateHolders ?? null,
     limitations,
   };
 }
@@ -503,6 +525,7 @@ export function emptyHolders(totalSupply: bigint, limitations: string[]): Holder
     burnedSupply: '0',
     circulatingSupply: totalSupply.toString(),
     poolSupply: '0',
+    aggregate: null,
     limitations,
   };
 }

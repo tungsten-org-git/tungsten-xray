@@ -6,6 +6,7 @@ import {
   RpcError,
 } from './errors.js';
 import type { Logger } from './logger.js';
+import { getChainConfig } from './config.js';
 import { envValue, maskUrl, sleep, sleepWithSignal } from './utils/index.js';
 import type { Address, Hex } from './types.js';
 
@@ -150,29 +151,33 @@ interface JsonRpcResponse {
   error?: { code?: number; message?: string; data?: unknown };
 }
 
-// PublicNode is the fastest endpoint tested. Tenderly is a state-override
-// capable fallback. LlamaRPC currently returns a Cloudflare challenge and
-// Cloudflare's public endpoint rejects eth_call in this environment, so they
-// are deliberately not in the default list.
-const DEFAULT_RPC_URLS = [
-  'https://ethereum-rpc.publicnode.com',
-  'https://gateway.tenderly.co/public/mainnet',
-];
-
 /** True when the bundle is running in a browser rather than Node. */
 function isBrowser(): boolean {
   return typeof (globalThis as unknown as { window?: unknown }).window !== 'undefined';
 }
 
-export function defaultRpcUrls(): string[] {
-  const fromEnv = envValue('ETH_RPC_URLS') ?? envValue('ETH_RPC_URL');
-  if (fromEnv && fromEnv.trim().length > 0) {
-    return fromEnv
-      .split(',')
-      .map((value) => value.trim())
-      .filter(Boolean);
+/** Per-chain environment override, for example BASE_RPC_URLS for chain 8453. */
+const RPC_ENV_KEYS: Readonly<Record<number, readonly string[]>> = {
+  1: ['ETH_RPC_URLS', 'ETH_RPC_URL'],
+  8453: ['BASE_RPC_URLS', 'BASE_RPC_URL'],
+};
+
+/**
+ * Reads the default endpoints from the central chain registry. The registry is
+ * loaded lazily so a browser bundle never parses chain data it does not use.
+ */
+export function defaultRpcUrls(chainId = 1): string[] {
+  const keys = RPC_ENV_KEYS[chainId] ?? [`CHAIN_${chainId}_RPC_URLS`, `CHAIN_${chainId}_RPC_URL`];
+  for (const key of keys) {
+    const fromEnv = envValue(key);
+    if (fromEnv && fromEnv.trim().length > 0) {
+      return fromEnv
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean);
+    }
   }
-  return [...DEFAULT_RPC_URLS];
+  return [...getChainConfig(chainId).rpcUrls];
 }
 
 export class JsonRpcClient {
