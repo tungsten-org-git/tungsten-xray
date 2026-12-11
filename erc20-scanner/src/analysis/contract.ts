@@ -22,7 +22,7 @@ import type {
   VerificationFacts,
 } from '../types.js';
 import { analyzeSource } from './source.js';
-import { analyzeCreation } from './creation.js';
+import { analyzeCreation, emptyCreationFacts } from './creation.js';
 import { readTokenState } from './state.js';
 
 export interface ContractAnalysisInputs {
@@ -36,6 +36,8 @@ export interface ContractAnalysisInputs {
   fourbyte: FourByteClient | null;
   logger: Logger;
   includeSource: boolean;
+  /** Browser scans can skip the deployer search to save RPC calls. */
+  includeCreation?: boolean;
 }
 
 export interface ContractAnalysisResult {
@@ -125,20 +127,23 @@ export async function analyzeContract(inputs: ContractAnalysisInputs): Promise<C
     decimalsHint: hints.decimals,
   });
 
-  const creation = await analyzeCreation({
-    rpc,
-    address,
-    latestBlock: blockNumber,
-    blockscout: inputs.blockscout,
-    etherscan: inputs.etherscan,
-    totalSupply: state.metadata.totalSupply ? BigInt(state.metadata.totalSupply) : null,
-    logger,
-  });
+  const creation = inputs.includeCreation === false
+    ? emptyCreationFacts(['Creation and deployer analysis was skipped in browser mode.'])
+    : await analyzeCreation({
+        rpc,
+        address,
+        latestBlock: blockNumber,
+        blockscout: inputs.blockscout,
+        etherscan: inputs.etherscan,
+        totalSupply: state.metadata.totalSupply ? BigInt(state.metadata.totalSupply) : null,
+        logger,
+      });
   state.privileges.ownerIsDeployer = Boolean(
     state.privileges.owner && creation.deployer && sameAddress(state.privileges.owner, creation.deployer),
   );
 
   const notes: string[] = [];
+  if (inputs.includeCreation === false) notes.push(...creation.notes);
   if (proxy.isProxy) {
     notes.push(`Analyzed implementation ${analysisAddress} behind a ${proxy.pattern} proxy.`);
     if (!verificationBundle.proxyVerified) {

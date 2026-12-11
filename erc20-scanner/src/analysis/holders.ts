@@ -5,7 +5,7 @@ import type { BlockscoutClient, BlockscoutHolderItem, BlockscoutTag } from '../i
 import type { JsonRpcClient, RpcLog } from '../rpc.js';
 import type { CreationFacts, HolderConcentration, HolderEntry, HolderFacts, HolderKind, TokenMetadata } from '../types.js';
 import { errorMessage } from '../errors.js';
-import { decodeSingleAddress, decodeSingleUint, percent, sameAddress } from '../utils/index.js';
+import { decodeSingleAddress, decodeSingleUint, envValue, percent, sameAddress } from '../utils/index.js';
 import { findDeploymentBlock } from './creation.js';
 
 export interface KnownPoolLabel {
@@ -25,6 +25,8 @@ export interface HolderAnalysisInputs {
   owner: Address | null;
   ownerBalance: bigint | null;
   includeHolders: boolean;
+  /** Browser scans skip the multi-million-block log scan when Blockscout fails. */
+  useLogFallback?: boolean;
 }
 
 interface Candidate {
@@ -51,6 +53,9 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
   const indexedHolders = inputs.blockscout
     ? await inputs.blockscout.getTokenHolders(inputs.address, 1)
     : [];
+  if (inputs.blockscout && indexedHolders.length === 0) {
+    limitations.push('Blockscout returned no holder page for this token.');
+  }
   const totalHolders = blockscoutToken?.holders
     ? Number(blockscoutToken.holders)
     : indexedHolders.length > 0
@@ -66,6 +71,10 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
   let coverage: HolderFacts['coverage'] = candidates.length > 0 ? 'full' : 'unavailable';
 
   if (candidates.length === 0) {
+    if (inputs.useLogFallback === false) {
+      limitations.push('The on-chain transfer-log holder fallback was skipped in browser mode.');
+      return emptyHolders(totalSupply, limitations);
+    }
     const logResult = await scanTransferLogs(inputs);
     candidates = [...logResult.balances.entries()].map(([address, value]) => ({
       address: address as Address,
@@ -197,7 +206,7 @@ export async function analyzeHolders(inputs: HolderAnalysisInputs): Promise<Hold
   };
 
   if (topRows.length > 0 && source === 'blockscout') {
-    limitations.push('Only theBlockscout holder page (up to 50 addresses) is inspected; smaller holders are not enumerated.');
+    limitations.push('Only the Blockscout holder page (up to 50 addresses) is inspected; smaller holders are not enumerated.');
   }
   if (burnedSupply === 0n) limitations.push('No tokens are held at known burn addresses.');
   if (poolSupply === 0n) limitations.push('No discovered AMM pool holds tokens at the pinned block.');
@@ -239,7 +248,7 @@ async function scanTransferLogs(inputs: HolderAnalysisInputs): Promise<{
     };
   }
 
-  const maxSpan = Number(process.env.HOLDER_MAX_BLOCK_SPAN ?? 2_000_000);
+  const maxSpan = Number(envValue('HOLDER_MAX_BLOCK_SPAN') ?? 2_000_000);
   const start = Math.max(deployment, inputs.blockNumber - maxSpan);
   if (start > deployment) {
     limitations.push(`Log scan starts at block ${start}; ${start - deployment} earlier blocks are skipped.`);
@@ -249,7 +258,7 @@ async function scanTransferLogs(inputs: HolderAnalysisInputs): Promise<{
   let chunk = 100_000;
   let logsSeen = 0;
   let complete = start === deployment;
-  const maxLogs = Number(process.env.HOLDER_MAX_LOGS ?? 250_000);
+  const maxLogs = Number(envValue('HOLDER_MAX_LOGS') ?? 250_000);
 
   while (from <= inputs.blockNumber) {
     const to = Math.min(inputs.blockNumber, from + chunk - 1);

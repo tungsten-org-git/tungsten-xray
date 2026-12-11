@@ -8,16 +8,16 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div id="app"></div>
   <div class="container">
     <header>
       <h1>Transaction Decoder &amp; Byte Visualizer</h1>
-      <p class="subtitle">100% client-side inspector for Bitcoin, EVM chains, Tron, Solana &amp; Monero. Paste a Tx Hash, Explorer URL, Raw Hex, or a wallet address.</p>
+      <p class="subtitle">100% client-side inspector for Bitcoin, EVM chains, Tron, Solana &amp; Monero. Paste a Tx Hash, Explorer URL, Raw Hex, or a wallet address. Scan ERC-20 contracts in Token Analysis.</p>
     </header>
 
-    <div class="tabs" role="tablist" aria-label="Input type">
+    <div class="tabs" role="tablist" aria-label="Analysis type">
       <button class="tab active" data-tab="tx" role="tab" aria-selected="true">Transactions</button>
       <button class="tab" data-tab="wallets" role="tab" aria-selected="false">Wallets</button>
+      <button class="tab" data-tab="scanner" role="tab" aria-selected="false">Token Analysis</button>
     </div>
 
     <div class="tabpanel active" data-panel="tx">
@@ -67,6 +67,49 @@
       </div>
     </div>
 
+    <div class="tabpanel" data-panel="scanner">
+      <div class="scanner-form card">
+        <div class="scanner-form-head">
+          <div>
+            <h2>Token &amp; Contract Scanner</h2>
+            <p class="muted-note">Paste any Ethereum ERC-20 contract. The scan runs in your browser with public RPCs. No wallet and no backend.</p>
+          </div>
+          <span class="pill-good">100% client-side</span>
+        </div>
+
+        <label class="field-label" for="scannerAddress">Token contract address</label>
+        <div class="scanner-input-row">
+          <input id="scannerAddress" class="scanner-input" type="text" spellcheck="false" autocomplete="off" placeholder="0x… ERC-20 contract address" />
+          <button class="primary" id="scanBtn" type="button">Scan token</button>
+        </div>
+
+        <div class="preset-row" aria-label="Quick test tokens">
+          <span class="preset-label">Quick test</span>
+          <button type="button" data-preset="USDC">USDC</button>
+          <button type="button" data-preset="UNI">UNI</button>
+          <button type="button" data-preset="PEPE">PEPE</button>
+        </div>
+
+        <details class="scanner-advanced">
+          <summary>Advanced settings</summary>
+          <label class="field-label" for="scannerRpc">RPC endpoints (comma separated)</label>
+          <input id="scannerRpc" class="scanner-input" type="text" spellcheck="false" value="https://ethereum-rpc.publicnode.com,https://eth.drpc.org" />
+          <label class="check-row">
+            <input id="scannerDeep" type="checkbox" />
+            <span>Deep probes: also test block and time offsets (slower)</span>
+          </label>
+        </details>
+
+        <div id="scannerStatus" class="scanner-status" aria-live="polite"></div>
+        <div id="scannerError" class="error" role="alert"></div>
+      </div>
+
+      <div id="scannerReport" class="scanner-report">
+        <div class="scanner-empty">Pick USDC, UNI or PEPE, or paste a token address. The report shows taxes, honeypot status, ownership and proxy flags, top holders and liquidity health.</div>
+      </div>
+    </div>
+
+    <div id="decoderPanel">
     <div class="controls">
       <button class="primary" id="decodeBtn">Decode</button>
       <button id="clearBtn">Clear</button>
@@ -105,6 +148,7 @@
         <div id="fieldList" class="field-list"></div>
       </div>
     </div>
+    </div>
 
     <footer>
       Built by <strong>Tungsten Fern</strong> &middot;
@@ -113,6 +157,6 @@
     </footer>
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="./src/app.js"></script>
+  <script type="module" src="src/app.js"></script>
 </body>
 </html>

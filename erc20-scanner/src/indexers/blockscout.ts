@@ -121,7 +121,7 @@ export class BlockscoutClient {
     try {
       const payload = await fetchJson<T | { message?: string }>(url, {
         timeoutMs: this.timeoutMs,
-        retries: 1,
+        retries: 2,
         userAgent: this.userAgent,
       });
       if (payload && typeof payload === 'object' && 'message' in payload && !('items' in payload)) {

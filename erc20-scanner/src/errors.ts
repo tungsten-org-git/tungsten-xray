@@ -1,3 +1,4 @@
+import { hexToString } from 'viem';
 import type { Hex } from 'viem';
 
 export class ScannerError extends Error {
@@ -97,7 +98,7 @@ export function decodeRevertData(data: Hex | string | null | undefined): string 
       const length = Number.parseInt(data.slice(74, 138), 16);
       if (!Number.isFinite(length) || length < 0) return 'execution reverted';
       const body = data.slice(138, 138 + length * 2);
-      const text = stripTrailingNuls(Buffer.from(body, 'hex').toString('utf8'));
+      const text = stripTrailingNuls(hexToString(`0x${body}` as Hex));
       return text.length > 0 ? text : 'execution reverted';
     } catch {
       return 'execution reverted (undecodable Error(string))';

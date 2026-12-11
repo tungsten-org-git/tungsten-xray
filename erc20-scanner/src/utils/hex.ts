@@ -31,9 +31,14 @@ export function decodeStringFlexible(data: Hex): string | null {
   if (data === '0x') return null;
   const body = data.slice(2);
   if (body.length === 64) {
-    const bytes = Buffer.from(body, 'hex');
-    const end = bytes.indexOf(0);
-    const text = bytes.subarray(0, end === -1 ? bytes.length : end).toString('utf8');
+    // bytes32 metadata is ASCII in practice. Decode byte by byte so this
+    // module does not need Node's Buffer in a browser bundle.
+    let text = '';
+    for (let index = 0; index < body.length; index += 2) {
+      const code = Number.parseInt(body.slice(index, index + 2), 16);
+      if (!Number.isFinite(code) || code === 0) break;
+      text += String.fromCharCode(code);
+    }
     const printable = stripNonPrintable(text).trim();
     return printable.length > 0 ? printable : null;
   }

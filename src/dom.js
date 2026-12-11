@@ -88,7 +88,7 @@ export function toast(message) {
 }
 
 export function setTab(name) {
-  const wanted = name === 'wallets' ? 'wallets' : 'tx';
+  const wanted = name === 'wallets' ? 'wallets' : name === 'scanner' ? 'scanner' : 'tx';
   document.querySelectorAll('.tab').forEach(button => {
     const active = button.dataset.tab === wanted;
     button.classList.toggle('active', active);
@@ -98,11 +98,16 @@ export function setTab(name) {
     panel.classList.toggle('active', panel.dataset.panel === wanted);
   });
 
+  const decoder = $('decoderPanel');
+  if (decoder) decoder.hidden = wanted === 'scanner';
+
   const input = $('hexInput');
   if (input) {
     input.placeholder = wanted === 'wallets'
       ? 'Paste a wallet address. Bitcoin, EVM, Tron, Solana and Monero are supported.'
-      : 'Paste a transaction hash, explorer URL, or raw hex. Bitcoin, EVM chains, Tron, Solana and Monero are supported.';
+      : wanted === 'scanner'
+        ? 'Paste an ERC-20 contract address.'
+        : 'Paste a transaction hash, explorer URL, or raw hex. Bitcoin, EVM chains, Tron, Solana and Monero are supported.';
   }
   state.activeTab = wanted;
 }

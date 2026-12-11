@@ -6,7 +6,7 @@ import {
   RpcError,
 } from './errors.js';
 import type { Logger } from './logger.js';
-import { maskUrl, sleep, sleepWithSignal } from './utils/index.js';
+import { envValue, maskUrl, sleep, sleepWithSignal } from './utils/index.js';
 import type { Address, Hex } from './types.js';
 
 export type BlockTag = number | bigint | Hex | 'latest' | 'earliest' | 'pending' | 'safe' | 'finalized';
@@ -150,12 +150,16 @@ interface JsonRpcResponse {
 
 const DEFAULT_RPC_URLS = [
   'https://ethereum-rpc.publicnode.com',
-  'https://eth.llamarpc.com',
   'https://eth.drpc.org',
 ];
 
+/** True when the bundle is running in a browser rather than Node. */
+function isBrowser(): boolean {
+  return typeof (globalThis as unknown as { window?: unknown }).window !== 'undefined';
+}
+
 export function defaultRpcUrls(): string[] {
-  const fromEnv = process.env.ETH_RPC_URLS ?? process.env.ETH_RPC_URL;
+  const fromEnv = envValue('ETH_RPC_URLS') ?? envValue('ETH_RPC_URL');
   if (fromEnv && fromEnv.trim().length > 0) {
     return fromEnv
       .split(',')
@@ -193,7 +197,7 @@ export class JsonRpcClient {
     this.endpoints = uniqueUrls.map((url) => ({ url, failures: 0, openUntil: 0, nextRequestAt: 0 }));
     this.timeoutMs = options.timeoutMs ?? 20_000;
     this.retries = Math.max(0, options.retries ?? 2);
-    this.requestsPerSecond = normalizedRps(options.requestsPerSecond ?? Number(process.env.RPC_RPS ?? 12));
+    this.requestsPerSecond = normalizedRps(options.requestsPerSecond ?? Number(envValue('RPC_RPS') ?? 12));
     this.breakerCooldownMs = options.breakerCooldownMs ?? 20_000;
     this.maxBatchSize = Math.max(1, options.maxBatchSize ?? 50);
     this.logger = options.logger;
@@ -476,9 +480,13 @@ export class JsonRpcClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error(`RPC timeout after ${this.timeoutMs} ms`)), this.timeoutMs);
     try {
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      // User-Agent is a forbidden header in browsers; sending it is ignored or
+      // rejected. Keep it for Node clients only.
+      if (!isBrowser()) headers['user-agent'] = this.userAgent;
       const response = await fetch(endpoint.url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'user-agent': this.userAgent },
+        headers,
         body: JSON.stringify(payload),
         signal: controller.signal,
       });

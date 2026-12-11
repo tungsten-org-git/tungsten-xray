@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { getAddress, isAddress } from 'viem';
 import type { Address } from 'viem';
 import { ZERO_ADDRESS } from '../config.js';
@@ -22,5 +21,16 @@ export function isZeroAddress(address: string | null | undefined): boolean {
 }
 
 export function randomAddress(): Address {
-  return getAddress(`0x${randomBytes(20).toString('hex')}`);
+  // Web Crypto is available in modern browsers and in Node 20+. Avoid
+  // `node:crypto` so the same module can run in a static browser bundle.
+  const cryptoApi = (globalThis as unknown as {
+    crypto?: { getRandomValues?: (values: Uint8Array) => Uint8Array };
+  }).crypto;
+  if (!cryptoApi?.getRandomValues) {
+    throw new Error('A secure random generator is not available in this environment');
+  }
+  const bytes = new Uint8Array(20);
+  cryptoApi.getRandomValues(bytes);
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return getAddress(`0x${hex}`);
 }

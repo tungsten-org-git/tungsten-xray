@@ -26,6 +26,8 @@ export interface LiquidityInputs {
   totalSupply: bigint | null;
   metadata: TokenMetadata;
   blockscout: BlockscoutClient | null;
+  /** Browser scans skip LP holder tags to avoid rate-limiting Blockscout. */
+  includeLpHolders?: boolean;
 }
 
 interface CandidatePool {
@@ -227,7 +229,7 @@ async function readV2Pool(
       : null;
 
   const lp = lpTotalSupply
-    ? await analyzeLpToken(inputs, candidate.address, lpTotalSupply)
+    ? await analyzeLpToken(inputs, candidate.address, lpTotalSupply, inputs.includeLpHolders !== false)
     : { burnedPercent: null, lockedPercent: null, holders: [], notes: ['LP total supply is unavailable.'] };
 
   return {
@@ -337,6 +339,7 @@ async function analyzeLpToken(
   inputs: LiquidityInputs,
   pair: Address,
   lpTotalSupply: bigint,
+  includeLpHolders: boolean,
 ): Promise<{
   burnedPercent: number | null;
   lockedPercent: number | null;
@@ -380,8 +383,10 @@ async function analyzeLpToken(
   }
 
   const holderRows: Array<{ address: Address; balance: bigint; tags: string[]; kind: LpHolder['kind']; label: string | null }> = [];
-  const indexed = inputs.blockscout ? await inputs.blockscout.getTokenHolders(pair, 1) : [];
-  if (indexed.length === 0) {
+  const indexed = includeLpHolders && inputs.blockscout ? await inputs.blockscout.getTokenHolders(pair, 1) : [];
+  if (!includeLpHolders) {
+    notes.push('LP holder tags were skipped in browser mode; burned and escrow balances were still checked.');
+  } else if (indexed.length === 0) {
     notes.push('Blockscout did not return LP holders; only burn addresses were checked.');
   }
 
@@ -444,9 +449,9 @@ async function analyzeLpToken(
   }
 
   const burned = burns.reduce((sum, item) => sum + item.balance, 0n);
-  const locked = holderRows
-    .filter((row) => row.kind === 'LOCKER')
-    .reduce((sum, row) => sum + row.balance, 0n);
+  const locked = includeLpHolders
+    ? holderRows.filter((row) => row.kind === 'LOCKER').reduce((sum, row) => sum + row.balance, 0n)
+    : 0n;
   if (holderRows.some((row) => row.kind === 'LOCKER')) {
     notes.push('Locker labels come from Blockscout address tags, not a locker contract call.');
   }
@@ -463,15 +468,19 @@ async function analyzeLpToken(
     kind: row.kind === 'BURN' || row.kind === 'LOCKER' ? row.kind : row.kind === 'CONTRACT' ? 'CONTRACT' : 'EOA',
   }));
 
-  const unaccountedPercent = round(
-    Math.max(0, 100 - percent(burned, lpTotalSupply) - percent(locked, lpTotalSupply)),
-    2,
-  );
-  notes.push(`Unburned and untagged LP: ${unaccountedPercent.toFixed(2)}% of total LP supply.`);
+  if (includeLpHolders) {
+    const unaccountedPercent = round(
+      Math.max(0, 100 - percent(burned, lpTotalSupply) - percent(locked, lpTotalSupply)),
+      2,
+    );
+    notes.push(`Unburned and untagged LP: ${unaccountedPercent.toFixed(2)}% of total LP supply.`);
+  } else {
+    notes.push('Locker-tag analysis was skipped; unburned LP may be locked or unlocked.');
+  }
 
   return {
     burnedPercent: percent(burned, lpTotalSupply),
-    lockedPercent: percent(locked, lpTotalSupply),
+    lockedPercent: includeLpHolders ? percent(locked, lpTotalSupply) : null,
     holders,
     notes,
   };

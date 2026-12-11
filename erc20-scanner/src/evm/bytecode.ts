@@ -90,7 +90,10 @@ export function stripSolidityMetadata(code: Hex): { runtime: Hex; metadataBytes:
   if (first === undefined || first < 0xa1 || first > 0xa5) {
     return { runtime: code, metadataBytes: 0 };
   }
-  const metadata = Buffer.from(bytes.subarray(start, start + metadataLength)).toString('latin1');
+  let metadata = '';
+  for (const byte of bytes.subarray(start, start + metadataLength)) {
+    metadata += String.fromCharCode(byte);
+  }
   if (!/(solc|ipfs|bzzr0|bzzr1|bzzr)/i.test(metadata)) {
     return { runtime: code, metadataBytes: 0 };
   }

@@ -25,6 +25,7 @@ import {
   lookupTronHash
 } from './lookups.js';
 import { setChain, tabFor } from './navigation.js';
+import { wireScanner } from './scanner-view.js';
 import { SAMPLES } from './samples.js';
 import { looksLikeSolanaTransaction } from './solana.js';
 import { beginDecode, cancelPending, isStale, state } from './state.js';
@@ -474,10 +475,13 @@ function wireEvents() {
     button.addEventListener('click', () => {
       const wanted = button.dataset.tab;
       if (wanted === state.activeTab) return;
-      state.tabValues[state.activeTab || 'tx'] = $('hexInput').value;
+      if (state.activeTab !== 'scanner') {
+        state.tabValues[state.activeTab || 'tx'] = $('hexInput').value;
+      }
       cancelPending();
       clearOutput();
       setTab(wanted);
+      if (wanted === 'scanner') return;
       if (wanted === 'wallets') $('chainSel').value = 'auto';
       $('hexInput').value = state.tabValues[wanted] || '';
     });
@@ -527,6 +531,7 @@ function readUrlTarget() {
 async function boot() {
   setTab('tx');
   wireEvents();
+  wireScanner();
   $('hexInput').placeholder = 'Paste a transaction hash, explorer URL, raw hex, or wallet address. Bitcoin, EVM chains, Tron, Solana and Monero are supported.';
 
   const target = readUrlTarget();

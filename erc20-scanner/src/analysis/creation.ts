@@ -8,6 +8,23 @@ import { decodeSingleUint, percent, sameAddress } from '../utils/index.js';
 
 const BALANCE_OF_SELECTOR = toFunctionSelector('balanceOf(address)');
 
+export function emptyCreationFacts(notes: string[] = []): CreationFacts {
+  return {
+    blockNumber: null,
+    blockTimestamp: null,
+    transactionHash: null,
+    deployer: null,
+    deployerKind: 'UNKNOWN',
+    deployerNonce: null,
+    deployerBalanceWei: null,
+    deployerTokenBalance: null,
+    deployerTokenPercent: null,
+    tokenAgeDays: null,
+    creationViaFactory: false,
+    notes,
+  };
+}
+
 export interface CreationInputs {
   rpc: JsonRpcClient;
   address: Address;

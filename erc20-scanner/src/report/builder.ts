@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type {
   DataSources,
   Finding,
@@ -12,28 +9,8 @@ import { ScanReportSchema } from './schema.js';
 
 const TOOL_NAME = 'erc20-token-scanner';
 
-function readToolVersion(): string {
-  try {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const candidates = [
-      path.resolve(here, '..', '..', 'package.json'),
-      path.resolve(here, '..', '..', '..', 'package.json'),
-    ];
-    for (const candidate of candidates) {
-      try {
-        const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as { version?: string };
-        if (parsed.version) return parsed.version;
-      } catch {
-        // Try the next candidate. Running from dist produces a different depth.
-      }
-    }
-  } catch {
-    // A missing package.json must not break a scan.
-  }
-  return '1.0.0';
-}
-
-export const TOOL_VERSION = readToolVersion();
+/** Kept as a constant so the browser bundle has no filesystem dependency. */
+export const TOOL_VERSION = '1.0.0';
 
 export interface ReportContext {
   chainId: number;

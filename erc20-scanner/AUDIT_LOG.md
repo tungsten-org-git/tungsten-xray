@@ -165,3 +165,52 @@ confirmed by a command, not by reading code alone.
   mock artifacts were regenerated with forge from the new path.
 - Check: `npm run build:contracts`, `npm run typecheck`, `npm run lint`,
   `npm test` (96 passed, 4 skipped) and `npm run build` all pass.
+
+### 11. Hugging Face Space push
+
+- Target: `tungsten-fern/blockchain-xray` (public, static Space). The account
+  had no other Space, Model or Dataset repository.
+- Added the scanner under `erc20-scanner/` in commit `58aa9a3` (57 files). The
+  existing decoder files were not modified; the commit contains only additions
+  under `erc20-scanner/`.
+- No `.env` file (only `.env.example`), no `tests/`, no `sensitive/` path and no
+  credential is present in the committed tree.
+- The token came from the `HF_TOKEN` project secret. It was passed only through
+  an ephemeral Git credential helper and is not stored in the repository or the
+  log.
+- Verified: remote `main` is `58aa9a3`; the static site still serves the decoder
+  at `https://tungsten-fern-blockchain-xray.static.hf.space/` (HTTP 200, title
+  "Transaction Decoder & Byte Visualizer"); `erc20-scanner/README.md` and
+  `erc20-scanner/src/cli.ts` are served there with HTTP 200.
+- The Space is static, so the scanner is hosted as source, not as a running API.
+
+## 2026-12-11
+
+### 12. Browser Token Analysis tab
+
+- Added `erc20-scanner/src/browser.ts` as a browser-only entry. It uses the
+  atomic `eth_call` state-override simulator, bytecode/proxy analysis, holder
+  concentration and liquidity health, and skips creation/deployer analysis.
+- Removed Node-only dependencies from the browser path: `node:crypto`,
+  `Buffer`, `node:fs`, `process.env` and the forbidden `User-Agent`.
+- Built `assets/scanner.js` with esbuild (`npm run build:web`), 1005.2 kB
+  minified. It has no `node:` or `child_process` imports.
+- Added the Token Analysis tab in `index.html`, `src/app.js`, `src/dom.js`,
+  `src/scanner-view.js` and `style.css`. The decoder is hidden while the
+  scanner is active, and its input is restored on return.
+- Browser reliability: Blockscout holder requests retry twice; LP holder-tag
+  lookups and the multi-million-block transfer-log fallback are skipped in
+  browser mode. USDC returned 50 indexed holders with full coverage instead
+  of falling back to a pool-only list.
+- Live browser checks (USDC preset, PublicNode/dRPC defaults):
+  - 16.6 s mobile scan; grade D / 54, buy/sell/transfer 0.00%, honeypot No,
+    STATE_OVERRIDE, 10 holder rows, Uniswap V3 primary pool.
+  - No CORS failures, no page errors and no Node-polyfill crashes. The only
+    console error was a non-fatal dRPC HTTP 400; PublicNode served the call.
+  - Desktop 1280 px and mobile 390 px: tabs fit, no page overflow, the mobile
+    holder table hides rank/type/balance and stays inside the card.
+  - Decoder regression: the BTC SegWit sample decoded to 21 field rows and
+    the summary stayed visible after scanner tab switches.
+- Checks: `npm run typecheck`, `npm test` (96 passed, 4 skipped) and
+  `npm run build:web` all pass. The Hugging Face push uses the requested
+  commit message.

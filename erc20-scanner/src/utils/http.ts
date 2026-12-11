@@ -44,11 +44,7 @@ export async function fetchText(url: string, options: HttpOptions = {}): Promise
     try {
       const response = await fetch(url, {
         method: 'GET',
-        headers: {
-          ...DEFAULT_HEADERS,
-          'user-agent': options.userAgent ?? 'erc20-token-scanner/1.0',
-          ...options.headers,
-        },
+        headers: requestHeaders(options),
         signal: controller.signal,
       });
 
@@ -92,6 +88,15 @@ export async function fetchText(url: string, options: HttpOptions = {}): Promise
     retryable: true,
     cause: lastError,
   });
+}
+
+function requestHeaders(options: HttpOptions): Record<string, string> {
+  const headers: Record<string, string> = { ...DEFAULT_HEADERS, ...options.headers };
+  // Browsers forbid User-Agent. Node gets it so indexers can identify the tool.
+  if (typeof (globalThis as unknown as { window?: unknown }).window === 'undefined') {
+    headers['user-agent'] = options.userAgent ?? 'erc20-token-scanner/1.0';
+  }
+  return headers;
 }
 
 function parseRetryAfter(value: string | null): number | null {
