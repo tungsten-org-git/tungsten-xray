@@ -1,5 +1,5 @@
 ---
-title: Raw Transaction Hex Decoder & Visualizer
+title: Plain-English blockchain & crypto transaction/wallet/token decoder for Bitcoin, Ethereum, Base, BSC, and Monero
 emoji: 🔍
 colorFrom: blue
 colorTo: indigo
@@ -13,9 +13,9 @@ tags:
   - visualization
 ---
 
-# Raw Transaction Hex Decoder & Visualizer
+#  Bitcoin, Ethereum, Base, BSC, and Monero
 
-Paste a Bitcoin transaction hex string (you can find them for any transaction on major block explorers) and see what every single byte really means.
+- Paste a transaction hash, wallet address, or token contract and it will give you a **plain english** summaryu
 
 ### Roadmap
 - Add more chains and coins(I know its infinite, thats the point)
