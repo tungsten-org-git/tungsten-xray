@@ -122,7 +122,11 @@ async function onInviteSubmit(event) {
     button.textContent = 'Sending…';
   }
   try {
-    await submitWeb3Forms(buildInvitePayload({ ...context, handle }));
+    const result = await submitWeb3Forms(buildInvitePayload({ ...context, handle }));
+    if (!result.delivered) {
+      setInlineError('The request could not be sent. Check your connection and try again.');
+      return;
+    }
     markInviteRequested(undefined, handle);
     if (input) input.value = '';
     setStep(3);

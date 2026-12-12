@@ -2,9 +2,9 @@
  * Free-scan quota, Pro intent capture and Web3Forms delivery.
  *
  * All state is local. A scan is counted only after a completed report; invalid
- * input and a repeat scan of an already-counted token are always free. The
- * Web3Forms call is silent: a missing key or a network error never blocks the
- * modal, it only falls back to the local event log.
+ * input and a repeat scan of an already-counted token are always free.
+ * Web3Forms delivery never throws. A missing key or a failed request is logged
+ * locally, and the invite form stays open so the user can retry.
  */
 
 export const FREE_SCAN_LIMIT = 3;
@@ -172,7 +172,8 @@ export function readPaywallEvents(storage) {
  * 1. Vite: VITE_WEB3FORMS_ACCESS_KEY
  * 2. Host page: window.BLOCKCHAIN_XRAY_CONFIG.web3formsAccessKey
  * 3. Meta tag: <meta name="web3forms-access-key" content="...">
- * No key is committed to this repository.
+ * The access key is a public routing key, not a private secret. It only tells
+ * Web3Forms which inbox receives the form.
  */
 export function resolveWeb3FormsKey(options = {}) {
   if (Object.prototype.hasOwnProperty.call(options, 'accessKey')) {
@@ -271,9 +272,17 @@ export async function submitWeb3Forms(payload, options = {}) {
       signal: controller ? controller.signal : undefined
     });
     if (timer) clearTimeout(timer);
-    const delivered = Boolean(response && response.ok);
-    recordPaywallEvent(storage, payload.event, { ...payload, delivered, reason: delivered ? null : 'http' });
-    return { ok: true, delivered, stored: false, status: response?.status ?? null };
+    let body = null;
+    try {
+      if (typeof response?.json === 'function') body = await response.json();
+    } catch {
+      // A non-JSON 2xx response can still be a successful delivery.
+    }
+    const rejected = Boolean(response?.ok && body && body.success === false);
+    const delivered = Boolean(response?.ok && !rejected);
+    const reason = delivered ? null : response?.ok ? 'rejected' : 'http';
+    recordPaywallEvent(storage, payload.event, { ...payload, delivered, reason });
+    return { ok: true, delivered, stored: !delivered, status: response?.status ?? null, reason };
   } catch (error) {
     recordPaywallEvent(storage, payload.event, {
       ...payload,

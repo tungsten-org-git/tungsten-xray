@@ -17,7 +17,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "build:web": "esbuild src/browser.ts --bundle --format=esm --platform=browser --target=es2022 --minify --legal-comments=none --outfile=../assets/scanner.js",
+    "build:web": "esbuild src/browser.ts --bundle --format=esm --platform=browser --target=es2022 --minify --legal-comments=none --drop:console --drop:debugger --outfile=../assets/scanner.js",
     "build:contracts": "node scripts/build-contracts.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",

@@ -288,9 +288,13 @@ adds three product features on top of the scanner:
 - **Web3Forms delivery.** The modal POSTs JSON to
   `https://api.web3forms.com/submit`. Set `VITE_WEB3FORMS_ACCESS_KEY` in a Vite
   build, `window.BLOCKCHAIN_XRAY_CONFIG.web3formsAccessKey`, or a
-  `<meta name="web3forms-access-key">` tag at deploy time. No key is committed.
-  With no key, or on any network error, the event is stored in
-  `xray:paywall-events:v1` and the modal never shows an error.
+  `<meta name="web3forms-access-key">` tag. The static page ships a public
+  Web3Forms routing key in that meta tag. This key is safe to commit: it only
+  routes form mail to the owner's inbox and does not grant account access.
+  A 2xx response with `success:false`, an HTTP error or a network error is a
+  delivery failure. The event is stored in `xray:paywall-events:v1`, Step 2
+  stays open with a retry message, and the invite flag is not set. With no key,
+  the same retry message shows and the event is stored locally.
 - **Share card.** `Download card` renders a 2x, 600x760 PNG receipt with the
   token, chain, verdict, grade, score, buy/sell/transfer tax, honeypot, top-10
   share, contract powers, liquidity and maturity. `Copy image` writes the PNG to
