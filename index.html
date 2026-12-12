@@ -5,6 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Transaction Decoder &amp; Byte Visualizer</title>
   <meta name="description" content="100% client-side inspector for Bitcoin &amp; EVM transactions. Paste any Tx Hash, Explorer URL, or Raw Hex." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Blockchain X-Ray" />
+  <meta property="og:title" content="Blockchain X-Ray — Stop opening 5 tabs to vet one token." />
+  <meta property="og:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in about 2 seconds. Taxes, honeypot, top holders and liquidity. No wallet connection. 100% client-side." />
+  <meta property="og:url" content="https://tungsten-fern-blockchain-xray.static.hf.space/" />
+  <meta property="og:image" content="https://tungsten-fern-blockchain-xray.static.hf.space/assets/og-preview.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="A sample Blockchain X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:site" content="@TungstenFern" />
+  <meta name="twitter:title" content="Blockchain X-Ray — Stop opening 5 tabs to vet one token." />
+  <meta name="twitter:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in about 2 seconds. No wallet connection. 100% client-side." />
+  <meta name="twitter:image" content="https://tungsten-fern-blockchain-xray.static.hf.space/assets/og-preview.png" />
+  <meta name="twitter:image:alt" content="A sample Blockchain X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
   <!-- Optional: add <meta name="web3forms-access-key" content="YOUR_KEY" /> at deploy time.
        Never commit a real Web3Forms key. With no key the Pro modal records the event locally. -->
   <link rel="stylesheet" href="style.css" />
@@ -17,12 +33,12 @@
     </header>
 
     <div class="tabs" role="tablist" aria-label="Analysis type">
-      <button class="tab active" data-tab="tx" role="tab" aria-selected="true">Transactions</button>
+      <button class="tab" data-tab="tx" role="tab" aria-selected="false">Transactions</button>
       <button class="tab" data-tab="wallets" role="tab" aria-selected="false">Wallets</button>
-      <button class="tab" data-tab="scanner" role="tab" aria-selected="false">Token Analysis</button>
+      <button class="tab active" data-tab="scanner" role="tab" aria-selected="true">Token Analysis</button>
     </div>
 
-    <div class="tabpanel active" data-panel="tx">
+    <div class="tabpanel" data-panel="tx">
       <div class="sample-group-label">Bitcoin</div>
       <div class="sample-grid">
         <button data-sample="legacy">BTC legacy raw hex</button>
@@ -69,7 +85,7 @@
       </div>
     </div>
 
-    <div class="tabpanel" data-panel="scanner">
+    <div class="tabpanel active" data-panel="scanner">
       <div class="scanner-form card">
         <div class="scanner-form-head">
           <div>
@@ -103,12 +119,26 @@
           <span class="trust-dot" aria-hidden="true"></span>
           <span>100% Client-Side &amp; Read-Only — Never asks to connect your wallet</span>
         </div>
+        <p class="copy-hint"><span aria-hidden="true">⧉</span> Tip: Click any address, value, or summary text to copy it.</p>
 
         <div class="preset-row" aria-label="Quick test tokens">
           <span class="preset-label">Quick test</span>
           <button type="button" data-preset="USDC">USDC</button>
           <button type="button" data-preset="UNI">UNI</button>
           <button type="button" data-preset="PEPE">PEPE</button>
+        </div>
+
+        <div class="preset-row example-row" aria-label="Example verdicts">
+          <span class="preset-label">See example verdicts</span>
+          <button type="button" class="demo-preset tone-bad" data-demo="high-tax">
+            Demo: High-Tax Trap <span class="demo-verdict">DANGER</span>
+          </button>
+          <button type="button" class="demo-preset tone-warn" data-demo="whale">
+            Demo: Concentrated Whale Supply <span class="demo-verdict">CAUTION</span>
+          </button>
+          <button type="button" class="demo-preset tone-good" data-demo="aero">
+            Live: AERO Blue-Chip <span class="demo-verdict">SAFE</span>
+          </button>
         </div>
 
         <details class="scanner-advanced">
@@ -130,7 +160,7 @@
       </div>
     </div>
 
-    <div id="decoderPanel">
+    <div id="decoderPanel" hidden>
     <div class="controls">
       <button class="primary" id="decodeBtn">Decode</button>
       <button id="clearBtn">Clear</button>
@@ -146,6 +176,7 @@
     </div>
 
     <textarea id="hexInput" placeholder="Paste a transaction hash, explorer URL, raw hex, or wallet address. Bitcoin, EVM chains, Tron, Solana and Monero are supported."></textarea>
+    <p class="copy-hint"><span aria-hidden="true">⧉</span> Tip: Click any address, value, or summary text to copy it.</p>
     <div id="errorBox" class="error"></div>
 
     <div id="summaryCard" class="summary">

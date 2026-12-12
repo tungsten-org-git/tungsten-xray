@@ -48,14 +48,32 @@ export function durationText(milliseconds) {
   return seconds.toFixed(1) + ' s';
 }
 
+/** Plain text for a clipboard value, without markup or copy-button labels. */
+function plainValue(markup) {
+  return String(markup)
+    .replace(/<button\b[\s\S]*?<\/button>/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/↗/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function rows(items) {
-  return '<div class="scan-rows">' + items.filter(Boolean).map(item =>
-    '<div class="scan-row"><span>' + text(item[0]) + '</span><span>' + item[1] + '</span></div>'
-  ).join('') + '</div>';
+  return '<div class="scan-rows">' + items.filter(Boolean).map(item => {
+    const value = plainValue(item[1]);
+    return '<div class="scan-row"' + (value ? ' data-copy="' + text(value) + '"' : '') + '>'
+      + '<span>' + text(item[0]) + '</span><span>' + item[1] + '</span></div>';
+  }).join('') + '</div>';
 }
 
 export function metric(label, value, sub, tone) {
-  return '<div class="metric-card tone-' + tone + '">'
+  return '<div class="metric-card tone-' + tone + '" data-copy="' + text(value) + '">'
     + '<div class="metric-label">' + text(label) + '</div>'
     + '<div class="metric-value">' + text(value) + '</div>'
     + '<div class="metric-sub">' + text(sub) + '</div>'

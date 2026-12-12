@@ -1,5 +1,6 @@
 import type { Address } from 'viem';
 import { analyzeContract } from './analysis/contract.js';
+import { scanTokenFlow as runFlowAnalysis } from './analysis/flow.js';
 import { analyzeHolders } from './analysis/holders.js';
 import { analyzeLiquidity } from './analysis/liquidity.js';
 import { readMetadata } from './analysis/state.js';
@@ -17,6 +18,7 @@ import { buildFindings } from './scoring/rules.js';
 import { scoreFindings } from './scoring/score.js';
 import { runAtomicSimulation } from './simulation/atomic.js';
 import { emptySimulationFacts } from './simulation/common.js';
+import type { FlowHolder, FlowPool, TokenFlowFacts } from './analysis/flow.js';
 import type {
   HolderFacts,
   LiquidityFacts,
@@ -62,6 +64,65 @@ export interface BrowserScanResult {
   report: ScanReport;
   durationMs: number;
   timings: BrowserScanTimings;
+  /** Head block timestamp in seconds, used for relative transfer ages. */
+  blockTimestamp: number;
+}
+
+export interface BrowserFlowOptions {
+  address: string;
+  chainId?: number;
+  rpcUrls?: string[];
+  headBlock: number;
+  headTimestamp?: number | null;
+  /** DEX pools discovered by the completed scan. */
+  pools?: FlowPool[];
+  /** Top-10 holders, when the chain has a holder index. */
+  holders?: FlowHolder[];
+  totalSupply?: string | null;
+}
+
+export type { FlowBadge, FlowHolder, FlowLargestTransfer, FlowPool, TokenFlowFacts } from './analysis/flow.js';
+
+/**
+ * Non-blocking recent-flow lookup. The caller starts this after the report is
+ * on screen; it never delays the verdict or the share card.
+ */
+export async function scanTokenFlow(options: BrowserFlowOptions): Promise<TokenFlowFacts> {
+  const chain = getChainConfig(options.chainId ?? 1);
+  const suppliedUrls = (options.rpcUrls ?? []).map((url) => url.trim()).filter(Boolean);
+  const rpc = new JsonRpcClient(
+    suppliedUrls.length > 0 ? suppliedUrls : defaultRpcUrls(chain.chainId),
+    {
+      logger: new SilentLogger(),
+      timeoutMs: 1_500,
+      retries: 0,
+      requestsPerSecond: 25,
+      preferPrimary: true,
+    },
+  );
+  let totalSupply: bigint | null = null;
+  if (options.totalSupply) {
+    try {
+      totalSupply = BigInt(options.totalSupply);
+    } catch {
+      totalSupply = null;
+    }
+  }
+  try {
+    return await runFlowAnalysis({
+      rpc,
+      token: normalizeAddress(options.address),
+      chainId: chain.chainId,
+      headBlock: options.headBlock,
+      headTimestamp: options.headTimestamp ?? null,
+      pools: options.pools ?? [],
+      holders: options.holders ?? [],
+      totalSupply,
+      timeoutMs: 2_000,
+    });
+  } finally {
+    rpc.close();
+  }
 }
 
 const USER_AGENT = 'blockchain-xray-browser/1.0';
@@ -399,7 +460,7 @@ export async function scanTokenBrowser(options: BrowserScanOptions): Promise<Bro
     });
 
     progress(`Report ready in ${(durationMs / 1000).toFixed(1)} s`);
-    return { report, durationMs, timings };
+    return { report, durationMs, timings, blockTimestamp };
   }
 }
 

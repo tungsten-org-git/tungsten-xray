@@ -26,6 +26,7 @@ import {
 } from './lookups.js';
 import { setChain, tabFor } from './navigation.js';
 import { clearScannerUrl, syncScannerTabUrl, wireScanner } from './scanner-view.js';
+import { wireCopyAnywhere } from './copy-anywhere.js';
 import { SAMPLES } from './samples.js';
 import { looksLikeSolanaTransaction } from './solana.js';
 import { beginDecode, cancelPending, isStale, state } from './state.js';
@@ -533,15 +534,25 @@ function readUrlTarget() {
 }
 
 async function boot() {
-  const initialTab = new URLSearchParams(location.search).get('tab') === 'scanner' ? 'scanner' : 'tx';
+  const parameters = new URLSearchParams(location.search);
+  const tabParameter = parameters.get('tab');
+  const hasTransactionTarget = Boolean(parameters.get('tx') || parameters.get('hex'));
+  // Token Analysis is the landing tab for X and Telegram traffic. An explicit
+  // tab or a transaction target still wins, so existing links keep working.
+  const initialTab = hasTransactionTarget
+    ? 'tx'
+    : tabParameter === 'tx' || tabParameter === 'wallets'
+      ? tabParameter
+      : 'scanner';
   setTab(initialTab);
   wireEvents();
   wireScanner();
+  wireCopyAnywhere();
   $('hexInput').placeholder = 'Paste a transaction hash, explorer URL, raw hex, or wallet address. Bitcoin, EVM chains, Tron, Solana and Monero are supported.';
 
   // The scanner reads its own tab, chain and token parameters. Do not decode
   // the default Bitcoin sample behind the hidden decoder panel.
-  if (initialTab === 'scanner') return;
+  if (initialTab !== 'tx') return;
 
   const target = readUrlTarget();
   if (target) {

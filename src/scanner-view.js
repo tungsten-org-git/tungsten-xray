@@ -1,6 +1,7 @@
 /** Contract / Token Analysis tab: search, scan orchestration and form events. */
 
 import { copyFromButton } from './clipboard.js';
+import { DEMO_PRESETS, buildDemoReport } from './demo-reports.js';
 import { setTab, toast } from './dom.js';
 import { openProModal, wireProModal } from './pro-modal.js';
 import { evaluateDeepProbe, evaluateScan, recordCompletedScan } from './pro-gate.js';
@@ -8,6 +9,7 @@ import { canCopyImage, copyShareCard, downloadShareCard } from './share-card.js'
 import { copyPayload, getCurrentReport, renderLivePartial, renderReport, resetLivePartial } from './scanner-report.js';
 import { durationText, shortAddress, text, usd } from './scanner-format.js';
 import { isEvmAddress, loadTokenList, searchChainLabel, searchTokens } from './token-search.js';
+import { renderTokenFlow, renderTokenFlowLoading, renderTokenFlowUnavailable } from './token-flow.js';
 
 const CHAINS = {
   1: {
@@ -56,6 +58,7 @@ let activeChain = 1;
 let scanGeneration = 0;
 let autoScanTimer = null;
 let lastAutoScanValue = '';
+let flowRunId = 0;
 
 const CHAIN_SLUGS = { 1: 'ethereum', 56: 'bsc', 8453: 'base' };
 
@@ -81,6 +84,7 @@ function syncScannerUrl(options = {}) {
     url.searchParams.set('chain', CHAIN_SLUGS[chainId] || 'ethereum');
     if (options.token && validateAddress(options.token)) url.searchParams.set('token', options.token);
     else url.searchParams.delete('token');
+    url.searchParams.delete('demo');
     url.searchParams.delete('tx');
     url.searchParams.delete('hex');
     history.replaceState(null, '', url.pathname + (url.search ? url.search : '') + url.hash);
@@ -95,6 +99,22 @@ export function syncScannerTabUrl() {
   syncScannerUrl({ chainId: activeChainId, token: input ? input.value.trim() : '' });
 }
 
+/** A sample report keeps its own id in the URL so the link can be shared. */
+function syncDemoUrl(id) {
+  try {
+    const url = new URL(location.href);
+    url.searchParams.set('tab', 'scanner');
+    url.searchParams.set('chain', 'ethereum');
+    url.searchParams.set('demo', id);
+    url.searchParams.delete('token');
+    url.searchParams.delete('tx');
+    url.searchParams.delete('hex');
+    history.replaceState(null, '', url.pathname + (url.search || '') + url.hash);
+  } catch {
+    // History is optional; a private-mode failure must not break the demo.
+  }
+}
+
 /** Remove scanner state when the user leaves the token tab. */
 export function clearScannerUrl() {
   try {
@@ -102,6 +122,7 @@ export function clearScannerUrl() {
     url.searchParams.delete('tab');
     url.searchParams.delete('chain');
     url.searchParams.delete('token');
+    url.searchParams.delete('demo');
     history.replaceState(null, '', url.pathname + (url.search ? url.search : '') + url.hash);
   } catch {
     // Ignore history errors.
@@ -385,6 +406,89 @@ async function handleShareCard(kind, button) {
   }
 }
 
+async function startTokenFlow(context) {
+  const slot = $('tokenFlowSlot');
+  if (!slot) return;
+  const runId = flowRunId;
+  renderTokenFlowLoading(slot);
+  try {
+    const scanner = await loadScannerModule();
+    const report = context.report;
+    const pools = (report.liquidity?.pools || []).map(pool => ({
+      address: pool.address,
+      label: [pool.dex, pool.quoteSymbol ? pool.quoteSymbol + ' pool' : 'pool'].filter(Boolean).join(' ')
+    }));
+    const holders = (report.holders?.holders || []).slice(0, 10).map((holder, index) => ({
+      address: holder.address,
+      rank: Number(holder.rank) || index + 1
+    }));
+    const flow = await scanner.scanTokenFlow({
+      address: context.address,
+      chainId: context.chainId,
+      rpcUrls: context.rpcUrls,
+      headBlock: report.blockNumber,
+      headTimestamp: context.blockTimestamp,
+      pools,
+      holders,
+      totalSupply: report.token.totalSupply
+    });
+    if (runId !== flowRunId || !slot.isConnected) return;
+    renderTokenFlow(slot, flow, {
+      chainId: context.chainId,
+      symbol: report.token.symbol,
+      decimals: report.token.decimals
+    });
+  } catch {
+    if (runId !== flowRunId || !slot.isConnected) return;
+    renderTokenFlowUnavailable(slot, 'The live flow query could not finish.');
+  }
+}
+
+function resetScanButton() {
+  const scanButton = $('scanBtn');
+  if (scanButton) {
+    scanButton.disabled = false;
+    scanButton.textContent = 'Scan token';
+  }
+}
+
+/** Render a static example. It never calls the scanner or the free-scan quota. */
+function runDemo(id) {
+  const report = buildDemoReport(id);
+  if (!report) return;
+  clearTimeout(autoScanTimer);
+  clearTimeout(searchTimer);
+  searchController?.abort();
+  searchRequest += 1;
+  scanGeneration += 1;
+  flowRunId += 1;
+  running = false;
+  resetScanButton();
+  setChain(report.chainId, { sync: false });
+  const addressInput = $('scannerAddress');
+  if (addressInput) {
+    addressInput.value = report.token.address;
+    lastAutoScanValue = report.token.address.toLowerCase();
+  }
+  closeSuggestions();
+  clearError();
+  setStatus('Sample report loaded. This example does not use one of your 3 free scans.', false);
+  renderReport(report);
+  syncDemoUrl(id);
+}
+
+/** The one example button that runs a real scan. */
+function runLiveExample(address, chainId) {
+  setChain(chainId, { sync: false });
+  const addressInput = $('scannerAddress');
+  if (!addressInput) return;
+  addressInput.value = address;
+  lastAutoScanValue = '';
+  closeSuggestions();
+  clearError();
+  runScan().catch(error => showError(error && error.message ? error.message : String(error)));
+}
+
 async function runScan() {
   if (running) return;
   const addressInput = $('scannerAddress');
@@ -433,6 +537,7 @@ async function runScan() {
   syncScannerUrl({ chainId: activeChainId, token: address });
   running = true;
   scanGeneration += 1;
+  flowRunId += 1;
   const generation = scanGeneration;
   activeScanAddress = address;
   activeChain = activeChainId;
@@ -463,6 +568,14 @@ async function runScan() {
     renderReport(result.report);
     // Only a completed report uses one of the free scans.
     recordCompletedScan(undefined, chainSlug(activeChain), activeScanAddress);
+    // Start the optional flow card after the verdict and card data are ready.
+    startTokenFlow({
+      address,
+      chainId: activeChain,
+      rpcUrls,
+      report: result.report,
+      blockTimestamp: result.blockTimestamp
+    }).catch(() => {});
   } catch (error) {
     if (generation !== scanGeneration) return;
     setStatus('', false);
@@ -506,9 +619,21 @@ export function wireScanner() {
   document.querySelectorAll('[data-chain-id]').forEach(button => {
     button.addEventListener('click', () => setChain(Number(button.dataset.chainId)));
   });
+  document.querySelectorAll('[data-demo]').forEach(button => {
+    button.addEventListener('click', () => {
+      const preset = DEMO_PRESETS.find(item => item.id === button.dataset.demo);
+      if (!preset) return;
+      if (preset.kind === 'live') runLiveExample(preset.address, preset.chainId);
+      else runDemo(preset.id);
+    });
+  });
+
   const initialUrl = readScannerUrl();
   setChain(initialUrl.chainId || 1, { sync: false });
-  if (initialUrl.scanner) {
+  const initialDemo = new URLSearchParams(location.search).get('demo');
+  if (initialDemo && buildDemoReport(initialDemo)) {
+    runDemo(initialDemo);
+  } else if (initialUrl.scanner) {
     setTab('scanner');
     if (initialUrl.token) {
       addressInput.value = initialUrl.token;
@@ -607,6 +732,14 @@ export function wireScanner() {
 
   const rpcInput = $('scannerRpc');
   if (rpcInput && !rpcInput.value.trim()) rpcInput.value = CHAINS[1].rpcs;
+
+  // The scanner is the landing tab, so warm its bundle and token list after
+  // the first paint instead of waiting for the first keypress.
+  if (document.querySelector('.tabpanel[data-panel="scanner"]')?.classList.contains('active')) {
+    const warm = () => warmScanner();
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warm, { timeout: 3000 });
+    else setTimeout(warm, 1500);
+  }
 }
 
 /** Switch the Token Analysis form between Ethereum and Base. */
@@ -629,6 +762,7 @@ function setChain(chainId, options = {}) {
     searchController?.abort();
     searchRequest += 1;
     scanGeneration += 1;
+    flowRunId += 1;
     running = false;
     const scanButton = $('scanBtn');
     if (scanButton) {

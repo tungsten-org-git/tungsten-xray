@@ -114,6 +114,7 @@ export function buildShareCardModel(report) {
   const maturity = report.maturity || {};
   const verdict = String(report.verdict || 'UNKNOWN').toUpperCase();
   return {
+    sample: Boolean(report.demo),
     name: String(report.token.name || 'Unknown token'),
     symbol: String(report.token.symbol || '?'),
     address: String(report.token.address || ''),
@@ -233,9 +234,9 @@ export function drawShareCard(ctx, model, options = {}) {
   ctx.fillStyle = COLORS.text;
   setFont(ctx, 13, '800');
   ctx.fillText('BLOCKCHAIN X-RAY', 58, 60);
-  ctx.fillStyle = COLORS.muted;
+  ctx.fillStyle = model.sample ? COLORS.warn : COLORS.muted;
   setFont(ctx, 9, '600');
-  ctx.fillText('TOKEN RECEIPT', 58, 74);
+  ctx.fillText(model.sample ? 'TOKEN RECEIPT · SAMPLE' : 'TOKEN RECEIPT', 58, 74);
 
   // Chain pill
   setFont(ctx, 10, '800');

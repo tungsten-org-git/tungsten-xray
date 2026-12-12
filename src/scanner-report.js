@@ -92,7 +92,9 @@ function shareUrl(report) {
     const params = new URLSearchParams();
     params.set('tab', 'scanner');
     params.set('chain', CHAIN_SLUGS[Number(report.chainId)] || 'ethereum');
-    params.set('token', report.token.address);
+    // A demo address is not a contract. Share the sample, never a fake scan.
+    if (report.demo) params.set('demo', String(report.demo));
+    else params.set('token', report.token.address);
     url.search = params.toString();
     url.hash = '';
     return url.toString();
@@ -235,16 +237,37 @@ function blockscoutBase(chainId) {
   return Number(chainId) === 8453 ? 'https://base.blockscout.com' : 'https://eth.blockscout.com';
 }
 
+function explorerName(chainId) {
+  return EXPLORER_NAMES[Number(chainId)] || 'explorer';
+}
+
 function addressLink(address, copyDescription = 'address', chainId = 1) {
   if (!address) return '—';
-  return '<span class="address-cell"><a class="accent-link" target="_blank" rel="noopener"'
+  // The address text is the copy target; the small arrow keeps the explorer link.
+  return '<span class="address-cell" data-copy="' + text(address) + '">'
+    + '<span class="copy-address" data-copy="' + text(address) + '"'
+    + ' title="Click to copy ' + text(address) + '">' + text(shortAddress(address)) + '</span>'
+    + '<a class="accent-link address-explorer" target="_blank" rel="noopener"'
     + ' href="' + explorerBase(chainId) + '/address/' + encodeURIComponent(address) + '"'
-    + ' title="' + text(address) + '">' + text(shortAddress(address)) + ' ↗</a>'
+    + ' title="Open on ' + text(explorerName(chainId)) + '">↗</a>'
     + copyButton(address, copyDescription + ' ' + shortAddress(address)) + '</span>';
+}
+
+/** Demo reports use synthetic addresses, so they must not link to an explorer. */
+function reportAddressLink(report, address, copyDescription = 'address') {
+  if (!address) return '—';
+  if (report.demo) {
+    return '<span class="demo-address copy-address" data-copy="' + text(address) + '"'
+      + ' title="Synthetic demo address — click to copy">'
+      + text(shortAddress(address)) + '</span>';
+  }
+  return addressLink(address, copyDescription, report.chainId);
 }
 
 function tokenExplorerLinks(report) {
   if (!report || !report.token || !report.token.address) return '';
+  // Demo addresses have no explorer page.
+  if (report.demo) return '';
   const address = report.token.address;
   const main = '<a class="accent-link" target="_blank" rel="noopener" href="'
     + explorerBase(report.chainId) + '/token/' + encodeURIComponent(address) + '">'
@@ -272,7 +295,7 @@ function holderTable(report) {
     const kind = HOLDER_KIND_LABELS[holder.kind] || holder.kind;
     return '<tr>'
       + '<td>' + holder.rank + '</td>'
-      + '<td>' + addressLink(holder.address, label + ' holder', report.chainId) + '</td>'
+      + '<td data-copy="' + text(holder.address) + '">' + reportAddressLink(report, holder.address, label + ' holder') + '</td>'
       + '<td><span class="kind-pill kind-' + text(String(holder.kind).toLowerCase()) + '">'
       + text(kind) + '</span></td>'
       + '<td>' + percent(holder.percentOfCirculating) + '</td>'
@@ -317,7 +340,7 @@ function lpSection(report) {
   const health = lpHealth(primary);
   const lpRows = [
     ['DEX', text(primary.dex)],
-    ['Pair', addressLink(primary.address, 'liquidity pool address', report.chainId)],
+    ['Pair', reportAddressLink(report, primary.address, 'liquidity pool address')],
     ['Quote', text(primary.quoteSymbol)],
     ['Liquidity', text(usd(primary.liquidityUsd))],
     ['Token in pool', percent(primary.tokenPercentOfSupply) + ' of supply'],
@@ -328,7 +351,7 @@ function lpSection(report) {
   const lpRowsHtml = primary.lpHolders && primary.lpHolders.length
     ? '<div class="table-scroll"><table class="data-table"><thead><tr><th>LP holder</th><th>Kind</th><th>% LP</th></tr></thead><tbody>'
       + primary.lpHolders.slice(0, 6).map(holder =>
-        '<tr><td>' + addressLink(holder.address, 'LP holder address', report.chainId) + '</td><td>' + text(holder.kind) + '</td><td>'
+        '<tr><td data-copy="' + text(holder.address) + '">' + reportAddressLink(report, holder.address, 'LP holder address') + '</td><td>' + text(holder.kind) + '</td><td>'
         + percent(holder.percent) + '</td></tr>'
       ).join('') + '</tbody></table></div>'
     : '';
@@ -417,15 +440,15 @@ export function renderReport(report) {
   const verification = report.contract.verification;
   const creator = report.contract.creation ? report.contract.creation.deployer : null;
   const ownershipRows = [
-    ...(creator ? [['Creator', addressLink(creator, 'creator address', report.chainId)]] : []),
-    ['Owner', addressLink(ownership.owner, 'owner address', report.chainId)],
+    ...(creator ? [['Creator', reportAddressLink(report, creator, 'creator address')]] : []),
+    ['Owner', reportAddressLink(report, ownership.owner, 'owner address')],
     ['Owner type', text(ownership.ownerKind)],
     ['Owner holding', percent(ownership.ownerTokenPercent) + ' of total supply'],
     ['Paused', ownership.paused == null ? 'unknown' : ownership.paused ? 'yes' : 'no'],
-    ['Pending owner', addressLink(ownership.pendingOwner, 'pending owner address', report.chainId)],
+    ['Pending owner', reportAddressLink(report, ownership.pendingOwner, 'pending owner address')],
     ['Proxy', proxy.isProxy ? text(proxy.pattern) : 'no proxy detected'],
-    ['Implementation', addressLink(proxy.implementation, 'proxy implementation address', report.chainId)],
-    ['Proxy admin', addressLink(proxy.admin, 'proxy admin address', report.chainId)],
+    ['Implementation', reportAddressLink(report, proxy.implementation, 'proxy implementation address')],
+    ['Proxy admin', reportAddressLink(report, proxy.admin, 'proxy admin address')],
     ['Verification', text(verification.status) + ' · ' + text(verification.provider)],
     ['Source files', text(verification.sourceFileCount)]
   ];
@@ -442,7 +465,9 @@ export function renderReport(report) {
     '<div class="scan-token-name"><span class="report-chain-pill">' + text(CHAIN_PILLS[Number(report.chainId)] || 'CHAIN ' + report.chainId) + '</span>'
       + text(name) + '<span>' + text(symbol) + '</span>'
       + (report.blueChip ? '<span class="blue-chip-badge">Verified Blue-Chip Asset</span>' : '') + '</div>',
-    '<div class="scan-token-address">' + addressLink(report.token.address, 'token contract address', report.chainId)
+    '<div class="scan-token-address">' + (report.demo
+      ? '<span class="demo-address copy-address" data-copy="' + text(report.token.address) + '" title="Synthetic demo address — click to copy">' + text(report.token.address) + '</span>'
+      : addressLink(report.token.address, 'token contract address', report.chainId))
       + '<span class="token-explorers">' + tokenExplorerLinks(report) + '</span></div>',
     '<div class="scan-verdict-line"><span class="verdict-chip tone-' + verdictTone(report.verdict) + '">' + text(verdict) + '</span>'
       + '<strong>' + text(report.riskScore) + '/100</strong> · ' + text(report.confidence) + ' confidence'
@@ -450,6 +475,10 @@ export function renderReport(report) {
     '</div>',
     '<div class="scan-hero-meta">Block ' + text(report.blockNumber) + '<br>' + text(durationText(report.durationMs)) + '</div>',
     '</section>',
+    (report.demo
+      ? '<div class="demo-banner"><strong>Sample report.</strong> Pre-computed example data, not a live scan. '
+        + 'It does not use one of your 3 free scans.</div>'
+      : ''),
     blueChipNote(report),
     '<div class="report-actions">'
       + '<span class="muted-note">Share this report</span>'
@@ -464,7 +493,7 @@ export function renderReport(report) {
       + copyKindButton('json', 'Copy full JSON report', 'Copy JSON')
       + '</div>',
     '<div class="scan-summary card"><h3>Plain-English summary</h3><ul>'
-      + report.summary.map(line => '<li>' + text(line) + '</li>').join('') + '</ul></div>',
+      + report.summary.map(line => '<li data-copy="' + text(line) + '">' + text(line) + '</li>').join('') + '</ul></div>',
     axisCards(report),
     '<div class="metric-grid">',
     metric('Buy tax', taxText(simulation.buy.taxBps), buySub, taxTone(simulation.buy.taxBps)),
@@ -486,7 +515,8 @@ export function renderReport(report) {
       + '<p class="muted-note">' + text(dataSources) + '</p>'
       + (report.limitations.length ? '<ul>' + report.limitations.map(note => '<li>' + text(note) + '</li>').join('') + '</ul>' : '')
       + '<p class="muted-note">Generated ' + text(new Date(report.generatedAt).toLocaleString()) + '. Automated on-chain evidence, not financial advice.</p>'
-      + '</details>'
+      + '</details>',
+    '<div id="tokenFlowSlot" class="token-flow-slot"></div>'
   ].join('');
 
   target.scrollIntoView({ behavior: 'smooth', block: 'start' });
