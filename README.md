@@ -4,6 +4,7 @@ emoji: 🔍
 colorFrom: blue
 colorTo: indigo
 sdk: static
+license: mit
 pinned: true
 tags:
   - cryptography
