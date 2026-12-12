@@ -254,6 +254,10 @@ button:disabled { opacity: 0.55; cursor: wait; }
 .scan-summary h3, .report-card h3 { margin: 0 0 8px; color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
 .scan-summary ul { margin: 0; padding-left: 18px; font-size: 0.86rem; }
 .scan-summary li + li { margin-top: 4px; }
+.scan-summary li,
+.report-card,
+.scan-details,
+.blue-chip-note { overflow-wrap: anywhere; }
 .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
 .metric-card { --metric: var(--border); background: var(--panel); border: 1px solid var(--border); border-top: 3px solid var(--metric); border-radius: 8px; padding: 12px; }
 .metric-card.tone-good { --metric: #34d399; }
