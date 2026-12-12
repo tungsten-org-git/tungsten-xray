@@ -48,17 +48,33 @@ export function durationText(milliseconds) {
   return seconds.toFixed(1) + ' s';
 }
 
-/** Plain text for a clipboard value, without markup or copy-button labels. */
-function plainValue(markup) {
-  return String(markup)
-    .replace(/<button\b[\s\S]*?<\/button>/gi, '')
-    .replace(/<[^>]*>/g, '')
+function decodeEntities(value) {
+  return String(value)
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&#39;/g, "'");
+}
+
+/**
+ * Plain text for a clipboard value. An address-cell or transaction link
+ * carries its full value in data-copy/data-tx, so a row keeps the whole hash
+ * or address instead of the shortened label the user sees.
+ */
+function plainValue(markup) {
+  const source = String(markup);
+  const explicit = source.match(/\bdata-copy="([^"]*)"/i);
+  const transaction = source.match(/\bdata-tx="(0x[0-9a-fA-F]{64})"/);
+  const value = explicit
+    ? explicit[1]
+    : transaction
+      ? transaction[1]
+      : source
+        .replace(/<button\b[\s\S]*?<\/button>/gi, '')
+        .replace(/<[^>]*>/g, '');
+  return decodeEntities(value)
     .replace(/↗/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

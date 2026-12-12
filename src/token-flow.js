@@ -38,7 +38,8 @@ export function relativeTime(seconds) {
 function percentText(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return '—';
-  return (number >= 10 ? number.toFixed(0) : number.toFixed(2)) + '%';
+  const places = number >= 10 ? 1 : 2;
+  return number.toFixed(places).replace(/\.0+$/, '') + '%';
 }
 
 function amountText(raw, decimals, symbol) {

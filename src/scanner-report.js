@@ -121,15 +121,17 @@ function axisCards(report) {
   const standard = centralization.standardPowers && centralization.standardPowers.length
     ? capabilityLabels(centralization.standardPowers).join(', ')
     : 'No standard admin powers detected';
+  const tradingValue = String(trading.verdict || '').replace(/_/g, ' ') + ' · ' + trading.score + '/100';
+  const powerValue = centralization.level + ' · ' + centralization.score + '/100';
   return '<div class="axis-grid">'
     + '<div class="axis-card tone-' + verdictTone(trading.verdict) + '">'
     + '<div class="axis-label">Trading & Rug Safety</div>'
-    + '<div class="axis-value">' + text(String(trading.verdict || '').replace(/_/g, ' ')) + ' · ' + text(trading.score) + '/100</div>'
+    + '<div class="axis-value" data-copy="' + text(tradingValue) + '">' + text(tradingValue) + '</div>'
     + '<div class="axis-sub">Honeypot, taxes, transfer limits and liquidity</div>'
     + '</div>'
     + '<div class="axis-card tone-' + centralizationTone(centralization.level) + '">'
     + '<div class="axis-label">Contract Powers & Centralization</div>'
-    + '<div class="axis-value">' + text(centralization.level) + ' · ' + text(centralization.score) + '/100</div>'
+    + '<div class="axis-value" data-copy="' + text(powerValue) + '">' + text(powerValue) + '</div>'
     + '<div class="axis-sub">' + text(standard) + '</div>'
     + '</div>'
     + '</div>';
@@ -462,7 +464,7 @@ export function renderReport(report) {
     '<section class="scan-hero grade-' + text(grade.toLowerCase()) + '">',
     '<div class="grade-badge">' + text(grade) + '</div>',
     '<div class="scan-hero-main">',
-    '<div class="scan-token-name"><span class="report-chain-pill">' + text(CHAIN_PILLS[Number(report.chainId)] || 'CHAIN ' + report.chainId) + '</span>'
+    '<div class="scan-token-name" data-copy="' + text(name + symbol) + '"><span class="report-chain-pill">' + text(CHAIN_PILLS[Number(report.chainId)] || 'CHAIN ' + report.chainId) + '</span>'
       + text(name) + '<span>' + text(symbol) + '</span>'
       + (report.blueChip ? '<span class="blue-chip-badge">Verified Blue-Chip Asset</span>' : '') + '</div>',
     '<div class="scan-token-address">' + (report.demo
@@ -492,6 +494,7 @@ export function renderReport(report) {
         : '')
       + copyKindButton('json', 'Copy full JSON report', 'Copy JSON')
       + '</div>',
+    '<p class="copy-hint report-copy-hint"><span aria-hidden="true">⧉</span> Click any address, value, or summary line in this report to copy it.</p>',
     '<div class="scan-summary card"><h3>Plain-English summary</h3><ul>'
       + report.summary.map(line => '<li data-copy="' + text(line) + '">' + text(line) + '</li>').join('') + '</ul></div>',
     axisCards(report),

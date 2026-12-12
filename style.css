@@ -733,17 +733,50 @@ body.pro-modal-open { overflow: hidden; }
 .copy-ready .flow-verdict,
 .copy-ready .flow-stat-value,
 .copy-ready .data-table td,
-.copy-ready .scan-hero-meta { cursor: copy; }
+.copy-ready .scan-hero-meta,
+.copy-ready .verdict-chip,
+.copy-ready .scan-verdict-line strong,
+.copy-ready .scan-token-name,
+.copy-ready .axis-value,
+.copy-ready .axis-inline strong,
+.copy-ready .finding p,
+.copy-ready .finding-rec,
+.copy-ready .scan-note-list li,
+.copy-ready .evidence li,
+.copy-ready .holder-stats b,
+.copy-ready .health-chip,
+.copy-ready .cap-pill,
+.copy-ready .report-card .muted-note,
+.copy-ready .scan-details .muted-note,
+.copy-ready .scan-details li,
+.copy-ready .scan-warning,
+.copy-ready .scan-notice,
+.copy-ready .blue-chip-note p,
+.copy-ready .scan-live-name,
+.copy-ready .scan-live-note { cursor: copy; }
 .copy-ready .scan-row:hover,
 .copy-ready .metric-card:hover,
 .copy-ready .scan-summary li:hover,
 .copy-ready .summary-v:hover,
 .copy-ready .field-val:hover,
 .copy-ready .flow-verdict:hover,
-.copy-ready .data-table td:hover {
+.copy-ready .data-table td:hover,
+.copy-ready .finding p:hover,
+.copy-ready .finding-rec:hover,
+.copy-ready .scan-note-list li:hover,
+.copy-ready .evidence li:hover,
+.copy-ready .report-card .muted-note:hover,
+.copy-ready .scan-details .muted-note:hover,
+.copy-ready .scan-details li:hover,
+.copy-ready .scan-warning:hover,
+.copy-ready .scan-notice:hover,
+.copy-ready .blue-chip-note p:hover,
+.copy-ready .scan-live-name:hover,
+.copy-ready .scan-live-note:hover {
   background: rgba(56, 189, 248, 0.07);
   border-radius: 4px;
 }
+.report-copy-hint { margin: -2px 0 14px; }
 .copy-address {
   cursor: copy;
   border-bottom: 1px dashed transparent;

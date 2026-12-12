@@ -14,10 +14,31 @@ const COPY_TARGETS = [
   '.field-val',
   '.scan-summary li',
   '.metric-value',
+  '.metric-card',
+  '.verdict-chip',
+  '.scan-verdict-line strong',
+  '.scan-token-name',
+  '.axis-value',
+  '.axis-inline strong',
+  '.finding p',
+  '.finding-rec',
+  '.scan-note-list li',
+  '.evidence li',
+  '.holder-stats b',
+  '.health-chip',
+  '.cap-pill',
+  '.report-card .muted-note',
+  '.scan-details .muted-note',
+  '.scan-details li',
+  '.scan-warning',
+  '.scan-notice',
+  '.blue-chip-note p',
+  '.scan-hero-meta',
+  '.scan-live-name',
+  '.scan-live-note',
   '.flow-verdict',
   '.flow-stat-value',
-  '.data-table td',
-  '.scan-hero-meta'
+  '.data-table td'
 ].join(',');
 
 const BLOCKED = 'a, button, input, textarea, select, summary, label, [role="button"], [contenteditable="true"], .no-copy';
@@ -25,27 +46,47 @@ const BLOCKED = 'a, button, input, textarea, select, summary, label, [role="butt
 let bubble = null;
 let bubbleTimer = null;
 
-/** Text of a node without controls, explorer arrows or copy-button labels. */
-export function readableValue(element) {
-  if (!element) return '';
-  const explicit = element.getAttribute && element.getAttribute('data-copy');
-  if (explicit) return explicit.replace(/\s+/g, ' ').trim();
-
-  const clone = element.cloneNode(true);
-  clone.querySelectorAll('button, a, svg, .copy-btn, .flow-tx').forEach(node => node.remove());
-  return String(clone.textContent || '')
+function clean(value) {
+  return String(value || '')
     .replace(/↗/g, ' ')
     .replace(/\b(Copied!|Copy failed|Copy)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
+/**
+ * Resolve the clipboard value for a clicked node.
+ *
+ * An explicit data-copy wins. A transaction link keeps its full hash from
+ * data-tx. A nested address keeps its full value. Only then does the visible
+ * text become the fallback. Anchors stay in the text so a hash in a table cell
+ * can still be copied when the click lands beside the link.
+ */
+export function readableValue(element) {
+  if (!element) return '';
+  const own = element.getAttribute && element.getAttribute('data-copy');
+  if (own) return clean(own);
+
+  if (element.querySelector) {
+    const tx = element.querySelector('[data-tx]');
+    const hash = tx && tx.getAttribute('data-tx');
+    if (hash && /^0x[0-9a-fA-F]{64}$/.test(hash)) return hash;
+
+    const inner = element.querySelector('[data-copy]');
+    const innerValue = inner && inner.getAttribute('data-copy');
+    if (innerValue) return clean(innerValue);
+  }
+
+  const clone = element.cloneNode(true);
+  clone.querySelectorAll('button, svg, .copy-btn, .flow-tx').forEach(node => node.remove());
+  return clean(clone.textContent || '');
+}
+
 function ensureBubble() {
   if (bubble && bubble.isConnected) return bubble;
   bubble = document.createElement('span');
   bubble.className = 'copy-bubble';
-  bubble.setAttribute('role', 'status');
-  bubble.setAttribute('aria-live', 'polite');
+  bubble.setAttribute('aria-hidden', 'true');
   document.body.appendChild(bubble);
   return bubble;
 }
@@ -104,12 +145,4 @@ function handleClick(event) {
 export function wireCopyAnywhere() {
   document.body.classList.add('copy-ready');
   document.addEventListener('click', handleClick);
-}
-
-/** Remove every transient copy marker. Used by tests. */
-export function resetCopyFeedback() {
-  clearTimeout(bubbleTimer);
-  if (bubble) bubble.remove();
-  bubble = null;
-  document.querySelectorAll('.copy-flash').forEach(node => node.classList.remove('copy-flash'));
 }

@@ -249,9 +249,16 @@ export function percentOfTotal(amount: bigint, total: bigint | null): number | n
   return Number((amount * 1_000_000n) / total) / 10_000;
 }
 
-function percentText(value: number, digits = 0): string {
+function percentText(value: number, digits?: number): string {
   if (!Number.isFinite(value)) return '0';
-  return value.toFixed(value >= 10 ? digits : 2).replace(/\.0+$/, '');
+  const places = typeof digits === 'number' ? digits : (value >= 10 ? 1 : 2);
+  return value.toFixed(places).replace(/\.0+$/, '');
+}
+
+function pressureSentence(buyPercent: number, sellPercent: number): string {
+  if (buyPercent - sellPercent >= 1) return 'Buy pressure dominates.';
+  if (sellPercent - buyPercent >= 1) return 'Sell pressure dominates.';
+  return 'Buy and sell pressure are balanced.';
 }
 
 /** One or two plain-English sentences for the flow card. */
@@ -262,6 +269,8 @@ export function buildFlowSummary(
     totalSupply: bigint | null;
     poolLabels: string[];
     holderCount: number;
+    buyPercent?: number | null;
+    sellPercent?: number | null;
   },
 ): string[] {
   if (analysis.transfers.length === 0) {
@@ -280,10 +289,13 @@ export function buildFlowSummary(
   const lines: string[] = [];
   const volume = analysis.buyAmount + analysis.sellAmount;
   if (labels.length > 0 && volume > 0n) {
-    const buyPercent = Number((analysis.buyAmount * 10_000n) / volume) / 100;
+    const buyPercent = context.buyPercent
+      ?? Number((analysis.buyAmount * 10_000n) / volume) / 100;
+    const sellPercent = context.sellPercent ?? 100 - buyPercent;
     lines.push(
       `In the last ${count} ${noun}: ${percentText(buyPercent)}% buy volume vs. `
-      + `${percentText(100 - buyPercent)}% sell volume across ${poolText}.`,
+      + `${percentText(sellPercent)}% sell volume across ${poolText}. `
+      + pressureSentence(buyPercent, sellPercent),
     );
   } else if (labels.length > 0) {
     lines.push(`In the last ${count} ${noun}: no swaps hit the ${poolText}.`);
@@ -461,6 +473,8 @@ export async function scanTokenFlow(input: FlowScanInput): Promise<TokenFlowFact
       totalSupply,
       poolLabels,
       holderCount: (input.holders ?? []).length,
+      buyPercent,
+      sellPercent,
     }),
     reason: null,
   };
