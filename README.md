@@ -1,5 +1,5 @@
 ---
-title: Plain-English blockchain & crypto transaction/wallet/token decoder for Bitcoin, Ethereum, Base, BSC, and Monero
+title: Plain-english blockchain xray
 emoji: 🔍
 colorFrom: blue
 colorTo: indigo
@@ -24,4 +24,4 @@ tags:
 - ~~Add wallet analysis~~
 - Add contract analysis
 - add token analysis(flow, contract, smart money, holders)
-Built by **tungsten-fern** — contact: **contact.enforced387@passinbox.com**
+Built by **tungsten-fern** — X: https://x.com/tungstenfern — contact: **contact.enforced387@passinbox.com**
