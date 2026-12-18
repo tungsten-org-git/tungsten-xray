@@ -1,0 +1,16 @@
+{
+  "appName": "Tungsten X-Ray",
+  "sourceDir": "version-a",
+  "outFile": "version-b/index.html",
+  "entry": "js/app.js",
+  "css": [
+    "css/tokens.css",
+    "css/base.css",
+    "css/shell.css",
+    "css/components.css",
+    "css/style.css"
+  ],
+  "favicon": "icons/favicon.svg",
+  "singleFlag": "__TUNGSTEN_SINGLE_FILE__",
+  "prelude": null
+}

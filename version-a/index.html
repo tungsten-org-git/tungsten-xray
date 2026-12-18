@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transaction, Wallet &amp; Contract Analysis for Bitcoin, Ethereum, Base, BSC, and Monero</title>
+  <meta name="description" content="100% client-side inspector for Bitcoin, Monero &amp; EVM transactions. Paste any Tx Hash, Wallet or Contract Address/Name." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Blockchain X-Ray" />
+  <meta property="og:title" content="Blockchain X-Ray — Stop opening 5 tabs to vet one token." />
+  <meta property="og:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in about 2 seconds. Taxes, honeypot, top holders and liquidity. No wallet connection. 100% client-side." />
+  <meta property="og:url" content="https://tungsten-org-tungsten-xray.static.hf.space/" />
+  <meta property="og:image" content="https://tungsten-org-tungsten-xray.static.hf.space/assets/og-preview.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="A sample Blockchain X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:site" content="@TungstenFern" />
+  <meta name="twitter:title" content="Blockchain X-Ray — Stop opening 5 tabs to vet one token." />
+  <meta name="twitter:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in about 2 seconds. No wallet connection. 100% client-side." />
+  <meta name="twitter:image" content="https://tungsten-org-tungsten-xray.static.hf.space/assets/og-preview.png" />
+  <meta name="twitter:image:alt" content="A sample Blockchain X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
+  <!-- Web3Forms access keys are public routing keys, safe to ship in the page. -->
+  <meta name="web3forms-access-key" content="d0e9e8a7-b40e-4667-b20b-59c687e9fccc" />
+  <meta name="theme-color" content="#111722" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg" />
+  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('xray.theme');
+      document.documentElement.dataset.theme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark';
+    } catch (error) {
+      document.documentElement.dataset.theme = 'dark';
+    }
+  </script>
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/shell.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="topbar">
+    <a class="topbar__brand" href="./">Tungsten X-Ray</a>
+    <div class="topbar__actions">
+      <span id="net-pill" class="net-pill" role="status" title="Connection status">
+        <span data-net-icon></span>
+        <span class="net-pill__online-label">Online</span>
+        <span class="net-pill__offline-label">Offline</span>
+      </span>
+      <button type="button" class="chip-btn" data-shell="offline-html" title="Download the single-file offline app">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 19.5h15"/></svg>
+        <span class="chip-btn__label">Offline HTML</span>
+      </button>
+      <button type="button" class="icon-btn" data-shell="theme" aria-label="Switch theme" title="Switch theme"><span data-theme-icon></span></button>
+      <button type="button" class="icon-btn" id="settingsBtn" aria-label="Settings" title="Settings">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="container">
+    <header>
+      <h1>Transaction Decoder &amp; Byte Visualizer</h1>
+      <p class="subtitle">Stop opening 5 tabs to vet one token. Paste any contract, wallet, or tx—get the full plain-English verdict in seconds.</p>
+    </header>
+
+    <div class="tabs" role="tablist" aria-label="Analysis type">
+      <button class="tab" data-tab="tx" role="tab" aria-selected="false">Transactions</button>
+      <button class="tab" data-tab="wallets" role="tab" aria-selected="false">Wallets</button>
+      <button class="tab active" data-tab="scanner" role="tab" aria-selected="true">Token Analysis</button>
+    </div>
+
+    <div class="tabpanel" data-panel="tx">
+      <div class="sample-group-label">Bitcoin</div>
+      <div class="sample-grid">
+        <button data-sample="legacy">BTC legacy raw hex</button>
+        <button data-sample="segwit">BTC SegWit raw hex</button>
+        <button data-sample="btcTxid">BTC tx hash</button>
+      </div>
+      <div class="sample-group-label">Ethereum / EVM</div>
+      <div class="sample-grid">
+        <button data-sample="eth1559">EIP-1559 (type 0x2)</button>
+        <button data-sample="evm2930">EIP-2930 (type 0x1)</button>
+        <button data-sample="evm4844">EIP-4844 blob (type 0x3)</button>
+        <button data-sample="evm7702">EIP-7702 (type 0x4)</button>
+        <button data-sample="evmLegacy">BSC legacy, native BNB</button>
+        <button data-sample="evmHash">BSC USDT tx hash</button>
+      </div>
+      <div class="sample-group-label">Tron</div>
+      <div class="sample-grid">
+        <button data-sample="tronRaw">TRC-20 transfer raw hex</button>
+        <button data-sample="tronHash">TRC-20 transfer tx hash</button>
+      </div>
+      <div class="sample-group-label">Solana</div>
+      <div class="sample-grid">
+        <button data-sample="solLegacyRaw">Legacy raw hex</button>
+        <button data-sample="solV1Raw">Version 1 raw hex</button>
+        <button data-sample="solV1Sig">Version 1 signature</button>
+        <button data-sample="solSig">SPL transfer signature</button>
+        <button data-sample="solB64">Version 1 base64</button>
+      </div>
+      <div class="sample-group-label">Monero</div>
+      <div class="sample-grid">
+        <button data-sample="xmrRaw">Monero raw tx prefix (pruned)</button>
+        <button data-sample="xmrHash">Transaction hash</button>
+      </div>
+    </div>
+
+    <div class="tabpanel" data-panel="wallets">
+      <div class="sample-group-label">Wallet addresses</div>
+      <div class="sample-grid">
+        <button data-sample="btcWallet">Bitcoin</button>
+        <button data-sample="evmWallet">Ethereum / BSC</button>
+        <button data-sample="tronWallet">Tron</button>
+        <button data-sample="solWallet">Solana</button>
+        <button data-sample="xmrWallet">Monero</button>
+      </div>
+    </div>
+
+    <div class="tabpanel active" data-panel="scanner">
+      <div class="scanner-form card">
+        <div class="scanner-form-head">
+          <div>
+            <h2>Token &amp; Contract Scanner</h2>
+            <p class="muted-note">Search by name or symbol, or paste any Ethereum, Base or BNB Smart Chain ERC-20 contract. The scan runs in your browser with public RPCs. No wallet and no backend.</p>
+          </div>
+          <span class="pill-good">100% client-side</span>
+        </div>
+
+        <div class="scanner-chain-row">
+          <span class="field-label">Chain</span>
+          <div class="chain-pills" role="radiogroup" aria-label="Token chain">
+            <button type="button" class="chain-pill active" data-chain-id="1" role="radio" aria-checked="true">Ethereum</button>
+            <button type="button" class="chain-pill" data-chain-id="8453" role="radio" aria-checked="false">Base</button>
+            <button type="button" class="chain-pill" data-chain-id="56" role="radio" aria-checked="false">BSC</button>
+          </div>
+        </div>
+
+        <label class="field-label" for="scannerAddress">Token name, symbol or contract address</label>
+        <div class="scanner-input-row">
+          <div class="token-search-wrap">
+            <input id="scannerAddress" class="scanner-input" type="text" spellcheck="false" autocomplete="off"
+              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="scannerSuggestions"
+              placeholder="PEPE, Uniswap, Chainlink, Aave, or 0x…" />
+            <div id="scannerSuggestions" class="token-suggestions" role="listbox" aria-label="Ethereum token matches" hidden></div>
+          </div>
+          <button class="primary" id="scanBtn" type="button">Scan token</button>
+        </div>
+
+        <div class="trust-badge">
+          <span class="trust-dot" aria-hidden="true"></span>
+          <span>100% Client-Side &amp; Read-Only — Never asks to connect your wallet</span>
+        </div>
+        <p class="copy-hint"><span aria-hidden="true">⧉</span> Tip: Click any address, value, or summary text to copy it.</p>
+
+        <div class="preset-row" aria-label="Quick test tokens">
+          <span class="preset-label">Quick test</span>
+          <button type="button" data-preset="USDC">USDC</button>
+          <button type="button" data-preset="UNI">UNI</button>
+          <button type="button" data-preset="PEPE">PEPE</button>
+        </div>
+
+        <div class="preset-row example-row" aria-label="Example verdicts">
+          <span class="preset-label">See example verdicts</span>
+          <button type="button" class="demo-preset tone-bad" data-demo="high-tax">
+            Demo: High-Tax Trap <span class="demo-verdict">DANGER</span>
+          </button>
+          <button type="button" class="demo-preset tone-warn" data-demo="whale">
+            Demo: Concentrated Whale Supply <span class="demo-verdict">CAUTION</span>
+          </button>
+          <button type="button" class="demo-preset tone-good" data-demo="aero">
+            Live: AERO Blue-Chip <span class="demo-verdict">SAFE</span>
+          </button>
+        </div>
+
+        <details class="scanner-advanced">
+          <summary>Advanced settings</summary>
+          <label class="field-label" for="scannerRpc">RPC endpoints (comma separated)</label>
+          <input id="scannerRpc" class="scanner-input" type="text" spellcheck="false" />
+          <label class="check-row">
+            <input id="scannerDeep" type="checkbox" />
+            <span>Deep probes: add block and time-offset tax tests (6 extra simulations, slower) <span class="pro-badge">PRO</span></span>
+          </label>
+        </details>
+
+        <div id="scannerStatus" class="scanner-status" aria-live="polite"></div>
+        <div id="scannerError" class="error" role="alert"></div>
+      </div>
+
+      <div id="scannerReport" class="scanner-report">
+        <div class="scanner-empty">Pick an Ethereum, Base or BSC preset, search by name, or paste a token address. The report shows trading safety, contract powers, maturity, top holders and liquidity health.</div>
+      </div>
+    </div>
+
+    <div id="decoderPanel" hidden>
+    <div class="controls">
+      <button class="primary" id="decodeBtn">Decode</button>
+      <button id="clearBtn">Clear</button>
+      <select id="chainSel" class="chain-select" title="Chain hint. Use it to force one chain when a 64-character hash could belong to another chain.">
+        <option value="auto">Auto-detect chain</option>
+        <option value="btc">Bitcoin</option>
+        <option value="eth">Ethereum</option>
+        <option value="bsc">BNB Smart Chain</option>
+        <option value="tron">Tron</option>
+        <option value="sol">Solana</option>
+        <option value="xmr">Monero</option>
+      </select>
+    </div>
+
+    <textarea id="hexInput" placeholder="Paste a transaction hash, explorer URL, raw hex, or wallet address. Bitcoin, EVM chains, Tron, Solana and Monero are supported."></textarea>
+    <p class="copy-hint"><span aria-hidden="true">⧉</span> Tip: Click any address, value, or summary text to copy it.</p>
+    <div id="errorBox" class="error"></div>
+
+    <div id="summaryCard" class="summary">
+      <div class="summary-head">
+        <h2>Plain-English Summary</h2>
+        <div class="summary-actions">
+          <button class="copy-btn" id="copySummaryBtn">Copy Summary</button>
+          <button class="copy-btn" data-export-summary="json" title="Export the decoded transaction as JSON">Export JSON</button>
+          <button class="copy-btn" data-export-summary="csv" title="Export the decoded transaction as CSV">Export CSV</button>
+        </div>
+      </div>
+      <div id="summaryRows"></div>
+    </div>
+
+    <div id="fetchedBox" class="card"></div>
+    <div class="grid" id="outputGrid">
+      <div class="card">
+        <h2>Interactive Byte Map (<span id="byteCount">0</span> bytes)</h2>
+        <div class="legend" id="legend"></div>
+        <div id="hexMap" class="hex-map"></div>
+      </div>
+
+      <div class="card">
+        <h2>Decoded Fields</h2>
+        <div id="fieldList" class="field-list"></div>
+      </div>
+    </div>
+    </div>
+
+    <footer>
+      Built by <strong>Tungsten Fern</strong> &middot;
+      <a href="https://x.com/TungstenFern" target="_blank" rel="noopener">@TungstenFern</a>
+      &middot; <a href="https://huggingface.co/tungsten-org" target="_blank" rel="noopener">Tungsten suite</a>
+      &middot; Open Source
+    </footer>
+  </div>
+  <div id="proModal" class="pro-modal-backdrop" hidden>
+    <div class="pro-modal-backdrop-fill" id="proModalBackdrop"></div>
+    <section class="pro-modal" id="proModalDialog" role="dialog" aria-modal="true" aria-labelledby="proModalTitle">
+      <button type="button" class="pro-modal-close" id="proModalClose" aria-label="Close Pro dialog">×</button>
+
+      <div id="proModalStepOne">
+        <div class="pro-kicker">Early access · One-time pack</div>
+        <h2 id="proModalTitle">Unlock Unlimited Deep Scans &amp; Pro Simulations — $15 One-Time Pack</h2>
+        <p class="pro-copy" id="proModalIntro">You have used all 3 free token scans. Pro unlocks unlimited scans and deep probes.</p>
+        <ul class="pro-list">
+          <li>Unlimited token scans on Ethereum, Base and BSC</li>
+          <li>Deep block and time-offset tax probes</li>
+          <li>Shareable PNG verdict cards for every token</li>
+        </ul>
+        <button type="button" class="primary pro-cta" id="proCtaButton">Get Pro Access ($15)</button>
+        <p class="pro-fineprint">No wallet connection. No card is charged in this preview. Pro is rolling out to a small group first.</p>
+      </div>
+
+      <div id="proModalStepTwo" hidden>
+        <div class="pro-kicker">Step 2 of 2 · Join the invite list</div>
+        <h2 id="proInviteTitle">Get Pro Access ($15) — join the early-access list</h2>
+        <p class="pro-copy">Pro Access is currently in early access. We're rolling out Pro accounts slowly to keep RPC speeds fast and zero-latency. Drop your X @handle or Email below if you'd like an invite + 25 bonus scans when a spot opens up—no spam, ever.</p>
+        <form id="proInviteForm" class="pro-form">
+          <label class="field-label" for="proHandleInput">Your X @handle or email</label>
+          <div class="pro-form-row">
+            <input id="proHandleInput" class="scanner-input" type="text" name="handle" autocomplete="email"
+              placeholder="@yourhandle or you@email.com" maxlength="120" required />
+            <button type="submit" class="primary" id="proInviteButton">Request Invite</button>
+          </div>
+          <p class="pro-error" id="proInviteError" role="alert" hidden></p>
+        </form>
+        <button type="button" class="pro-link" id="proInviteSkip">Not now, keep using the free scans</button>
+      </div>
+
+      <div id="proModalDone" hidden>
+        <div class="pro-done-mark" aria-hidden="true">✓</div>
+        <h2 id="proDoneTitle">You're on the list.</h2>
+        <p class="pro-copy" id="proDoneMessage">Your request is saved. We will reach out when a Pro spot opens.</p>
+        <button type="button" class="primary pro-cta" id="proDoneClose">Close</button>
+      </div>
+    </section>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="copyAnnouncement" class="sr-only" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

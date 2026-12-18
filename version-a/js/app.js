@@ -1,7 +1,8 @@
 /** Application controller: input classification, routing, events and boot. */
 
+import { exportDataFile } from './backup.js';
 import { decodeBitcoin } from './bitcoin.js';
-import { CHAIN_LABELS, CHAIN_NAMES } from './config.js';
+import { CHAIN_LABELS, CHAIN_NAMES, getByokRpcs, setByokRpcs } from './config.js';
 import {
   $,
   clearOutput,
@@ -28,6 +29,7 @@ import { setChain, tabFor } from './navigation.js';
 import { clearScannerUrl, syncScannerTabUrl, wireScanner } from './scanner-view.js';
 import { wireCopyAnywhere } from './copy-anywhere.js';
 import { SAMPLES } from './samples.js';
+import { backupSectionHtml, esc, icon, initShell, mountBackupControls, openModal } from './shell.js';
 import { looksLikeSolanaTransaction } from './solana.js';
 import { beginDecode, cancelPending, isStale, state } from './state.js';
 import { copyFetched, copySummary, renderResults, showOutput } from './ui.js';
@@ -50,6 +52,113 @@ import {
 } from './utils.js';
 
 const HASH_CHAINS = ['btc', 'eth', 'bsc', 'tron', 'xmr'];
+const XRAY_STORAGE_PREFIXES = ['xray:', 'xray.', 'xray-'];
+let shellApi = null;
+
+function isXrayKey(key) {
+  return Boolean(key) && XRAY_STORAGE_PREFIXES.some(prefix => key.startsWith(prefix));
+}
+
+function collectXrayState() {
+  const saved = {};
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (isXrayKey(key)) saved[key] = localStorage.getItem(key);
+    }
+  } catch (error) {
+    // Storage can be unavailable in private mode.
+  }
+  return saved;
+}
+
+function clearXrayState() {
+  try {
+    const keys = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (isXrayKey(key)) keys.push(key);
+    }
+    keys.forEach(key => localStorage.removeItem(key));
+  } catch (error) {
+    // Storage can be unavailable in private mode.
+  }
+}
+
+function applyXrayState(next) {
+  clearXrayState();
+  if (next && typeof next === 'object') {
+    Object.entries(next).forEach(([key, value]) => {
+      if (!isXrayKey(key) || typeof value !== 'string') return;
+      try {
+        localStorage.setItem(key, value);
+      } catch (error) {
+        // Ignore quota errors.
+      }
+    });
+  }
+  const rpcInput = $('scannerRpc');
+  if (rpcInput) rpcInput.value = getByokRpcs().join(', ');
+  shellApi?.setTheme(localStorage.getItem('xray.theme') || 'dark');
+}
+
+function openSettings() {
+  const byok = getByokRpcs().join(', ');
+  openModal({
+    title: 'Settings',
+    html: `<section class="settings-section">
+      <h3>${icon('settings')} Custom RPC (bring your own)</h3>
+      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. With your own RPC, token scans are unlimited and never use the 3 free hosted-RPC scans. Deep probes stay Pro.</p>
+      <label class="field-label" for="byokRpcInput">RPC endpoint URLs</label>
+      <textarea id="byokRpcInput" spellcheck="false" placeholder="https://your-rpc.example">${esc(byok)}</textarea>
+      <div class="modal-actions modal-actions--left">
+        <button type="button" class="btn btn--primary btn--sm" data-save-byok>${icon('check')} Save RPC</button>
+        <button type="button" class="btn btn--ghost btn--sm" data-clear-byok>Clear</button>
+      </div>
+    </section>
+    ${backupSectionHtml()}`,
+    onMount(modal, close) {
+      const input = modal.querySelector('#byokRpcInput');
+      modal.querySelector('[data-save-byok]')?.addEventListener('click', () => {
+        const urls = String(input?.value || '').split(/[\s,]+/).map(value => value.trim()).filter(Boolean);
+        const invalid = urls.find(value => !/^https?:\/\//i.test(value));
+        if (invalid) {
+          toast('RPC endpoints must start with http:// or https://: ' + invalid);
+          return;
+        }
+        setByokRpcs(urls.join(', '));
+        const rpcInput = $('scannerRpc');
+        if (rpcInput) rpcInput.value = urls.join(', ');
+        toast(urls.length
+          ? 'Custom RPC saved. Token scans are unlimited with your endpoint.'
+          : 'Custom RPC cleared. Free hosted scans apply again.');
+        close();
+      });
+      modal.querySelector('[data-clear-byok]')?.addEventListener('click', () => {
+        setByokRpcs('');
+        const rpcInput = $('scannerRpc');
+        if (rpcInput) rpcInput.value = '';
+        toast('Custom RPC cleared. Free hosted scans apply again.');
+        close();
+      });
+      mountBackupControls(modal, {
+        app: 'xray',
+        label: 'Tungsten X-Ray',
+        getState: collectXrayState,
+        applyState: applyXrayState,
+        onReset: () => {
+          clearXrayState();
+          shellApi?.setTheme('dark');
+          const rpcInput = $('scannerRpc');
+          if (rpcInput) rpcInput.value = '';
+          const report = $('scannerReport');
+          if (report) report.innerHTML = '';
+          hideResults();
+        }
+      });
+    }
+  });
+}
 
 function extractTarget(input) {
   const text = String(input || '').trim();
@@ -463,6 +572,43 @@ function wireEvents() {
     copySummary(event.currentTarget).catch(() => {});
   });
 
+  document.querySelectorAll('[data-export-summary]').forEach(button => {
+    button.addEventListener('click', () => {
+      const format = button.dataset.exportSummary === 'csv' ? 'csv' : 'json';
+      const render = state.lastRender;
+      const chain = render?.context?.chain || 'tx';
+      const fields = (render?.segments || []).map(segment => ({
+        label: segment.label,
+        value: segment.value,
+        start: segment.start,
+        end: segment.end
+      }));
+      const summary = state.summaryRows.map(row => ({ label: row[0], value: row[1] }));
+      const data = {
+        app: 'tungsten-xray',
+        kind: 'transaction',
+        chain,
+        summary,
+        fields,
+        rawHex: state.fetchedRawHex || null
+      };
+      const rows = [
+        ...summary.map(row => ({ section: 'Summary', field: row.label, value: row.value })),
+        ...fields.map(field => ({ section: 'Field', field: field.label, value: field.value }))
+      ];
+      exportDataFile(format, `tungsten-xray-${chain}-${new Date().toISOString().slice(0, 10)}`, {
+        data,
+        rows,
+        columns: [
+          { key: 'section', label: 'Section' },
+          { key: 'field', label: 'Field' },
+          { key: 'value', label: 'Value' }
+        ]
+      });
+      toast(format === 'csv' ? 'Transaction CSV exported.' : 'Transaction JSON exported.');
+    });
+  });
+
   document.querySelectorAll('[data-sample]').forEach(button => {
     button.addEventListener('click', () => {
       const sample = SAMPLES[button.dataset.sample];
@@ -534,6 +680,17 @@ function readUrlTarget() {
 }
 
 async function boot() {
+  shellApi = initShell({
+    themeKey: 'xray.theme',
+    defaultTheme: 'dark',
+    offlineFile: '../version-b/index.html',
+    app: 'xray'
+  });
+  $('settingsBtn')?.addEventListener('click', openSettings);
+  if (!window.__TUNGSTEN_SINGLE_FILE__ && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
   const parameters = new URLSearchParams(location.search);
   const tabParameter = parameters.get('tab');
   const hasTransactionTarget = Boolean(parameters.get('tx') || parameters.get('hex'));

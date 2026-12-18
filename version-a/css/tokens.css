@@ -1,0 +1,98 @@
+/* ============================================================
+   Tungsten design tokens — the single source of truth for theming.
+   Shared by every Tungsten app. Override any variable under
+   [data-theme="dark"] to re-skin the app.
+   ============================================================ */
+:root {
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --bg: #f2eee5;
+  --bg-deep: #e9e3d7;
+  --surface: #fffdf8;
+  --surface-2: #f8f4ec;
+  --surface-3: #f1ece1;
+  --ink: #1a2230;
+  --ink-soft: #3c4757;
+  --muted: #687382;
+  --line: #e3dccf;
+  --line-strong: #cfc6b5;
+
+  --primary: #c64531;
+  --primary-hover: #ad3725;
+  --primary-ink: #ffffff;
+  --primary-soft: #f9e4de;
+  --teal: #1f7a6b;
+  --teal-soft: #dff0ea;
+  --gold: #b98026;
+  --gold-soft: #f8edd7;
+  --navy: #1c2942;
+  --navy-2: #27395a;
+  --cream: #fbf6ec;
+  --success: #1c7a61;
+  --success-soft: #dff1e9;
+  --danger: #b3362a;
+  --danger-soft: #fae3df;
+  --info-soft: #e6eef8;
+  --info: #35679e;
+
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 30px;
+  --radius-pill: 999px;
+
+  --shadow-xs: 0 1px 2px rgba(26, 34, 48, 0.06);
+  --shadow-sm: 0 1px 2px rgba(26, 34, 48, 0.05), 0 4px 12px rgba(26, 34, 48, 0.05);
+  --shadow: 0 2px 4px rgba(26, 34, 48, 0.04), 0 14px 36px rgba(26, 34, 48, 0.08);
+  --shadow-lg: 0 24px 70px rgba(17, 25, 40, 0.22);
+
+  --sidebar-w: 252px;
+  --topbar-h: 48px;
+  --content-w: 1180px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --hero-grad: radial-gradient(120% 160% at 100% 0%, #34496f 0%, transparent 55%), linear-gradient(135deg, #1b2942 0%, #152033 100%);
+  --focus: 0 0 0 3px rgba(198, 69, 49, 0.35);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #111722;
+  --bg-deep: #0c1119;
+  --surface: #1a2230;
+  --surface-2: #202a3a;
+  --surface-3: #263245;
+  --ink: #f3eee4;
+  --ink-soft: #ccd3dd;
+  --muted: #98a4b5;
+  --line: #2c384a;
+  --line-strong: #3e4c62;
+
+  --primary: #ee6c55;
+  --primary-hover: #f5826d;
+  --primary-ink: #20120f;
+  --primary-soft: #3d2823;
+  --teal: #5dc4ad;
+  --teal-soft: #1b3a34;
+  --gold: #e4b15c;
+  --gold-soft: #3d3120;
+  --navy: #0f1622;
+  --navy-2: #1a2a43;
+  --cream: #f3eee4;
+  --success: #5dc4ad;
+  --success-soft: #1b3a34;
+  --danger: #f08474;
+  --danger-soft: #3f2420;
+  --info-soft: #1d2d43;
+  --info: #81b1e6;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 12px rgba(0, 0, 0, 0.22);
+  --shadow: 0 2px 4px rgba(0, 0, 0, 0.25), 0 14px 36px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.55);
+  --hero-grad: radial-gradient(120% 160% at 100% 0%, #2b3e61 0%, transparent 55%), linear-gradient(135deg, #141f33 0%, #0d1522 100%);
+  --focus: 0 0 0 3px rgba(238, 108, 85, 0.4);
+  color-scheme: dark;
+}

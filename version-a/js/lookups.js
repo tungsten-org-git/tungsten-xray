@@ -1,7 +1,7 @@
 /** Public-endpoint lookups for transaction hashes and Solana signatures. */
 
 import { decodeBitcoin } from './bitcoin.js';
-import { EVM_CHAINS } from './config.js';
+import { EVM_CHAINS, evmRpcs } from './config.js';
 import { fieldRows, hideExtra, showExtra } from './dom.js';
 import { decodeEvm, decorateEvmSegments, evmChainIdFromSegments, rebuildEthRawHex } from './evm.js';
 import { setChain } from './navigation.js';
@@ -21,7 +21,7 @@ export async function lookupEvmHash(hash, selection) {
   for (const chainId of chainIds) {
     const chain = EVM_CHAINS[chainId];
     try {
-      const transaction = await rpc(chain.rpcs, 'eth_getTransactionByHash', [normalized]);
+      const transaction = await rpc(evmRpcs(chainId), 'eth_getTransactionByHash', [normalized]);
       if (!transaction) {
         errors.push(`${chain.name}: not found`);
         continue;
@@ -30,7 +30,7 @@ export async function lookupEvmHash(hash, selection) {
         throw new Error(`tx type ${transaction.type} can't be rebuilt (supported: 0x0 legacy, 0x1 EIP-2930, 0x2 EIP-1559, 0x3 EIP-4844, 0x4 EIP-7702)`);
       }
 
-      const receipt = await rpc(chain.rpcs, 'eth_getTransactionReceipt', [normalized]).catch(() => null);
+      const receipt = await rpc(evmRpcs(chainId), 'eth_getTransactionReceipt', [normalized]).catch(() => null);
       if (generation !== state.generation) return;
 
       const hex = rebuildEthRawHex(transaction);

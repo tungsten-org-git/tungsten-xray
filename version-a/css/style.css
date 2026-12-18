@@ -1,11 +1,9 @@
-/* Transaction Decoder & Byte Visualizer — layout and theme. */
+/* Transaction Decoder & Byte Visualizer — app styles on top of Tungsten tokens. */
 :root {
-  --bg: #0f172a;
-  --panel: #1e293b;
-  --border: #334155;
-  --text: #f8fafc;
-  --muted: #94a3b8;
-  --accent: #38bdf8;
+  --panel: var(--surface);
+  --border: var(--line);
+  --text: var(--ink);
+  --accent: var(--primary);
   --c-ver: #60a5fa;
   --c-flag: #f472b6;
   --c-in: #34d399;
@@ -15,14 +13,10 @@
 }
 * { box-sizing: border-box; }
 body {
-  margin: 0;
-  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
-  background: var(--bg);
-  color: var(--text);
   line-height: 1.5;
-  padding: 24px;
+  padding: 0;
 }
-.container { max-width: 1100px; margin: 0 auto; }
+.container { max-width: 1100px; margin: 0 auto; padding: 24px; }
 header { margin-bottom: 20px; }
 h1 { margin: 0 0 6px; font-size: 1.6rem; }
 .subtitle { color: var(--muted); margin: 0; font-size: 0.95rem; }
@@ -832,3 +826,26 @@ body.pro-modal-open { overflow: hidden; }
   72% { opacity: 1; transform: translate(-50%, -150%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -185%) scale(0.98); }
 }
+
+/* ---------- Tungsten shell harmonization ---------- */
+.topbar { color: var(--ink); }
+.topbar__brand { color: var(--ink); text-decoration: none; }
+.topbar .icon-btn, .topbar .chip-btn, .topbar .net-pill { font-family: var(--font-sans); }
+.scan-summary ul, .evidence ul, .scan-details ul, .report-card ul, .scan-note-list { list-style: disc; }
+.summary, .summary-row, .field-val, .field-bytes, .hex-map, .data-table, .scanner-report,
+.metric-grid, .scan-hero, .report-card, .card, code, pre, .mono { font-variant-numeric: tabular-nums; }
+.summary-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+#modal-root .modal { color: var(--ink); }
+#modal-root .modal input[type="text"], #modal-root .modal textarea {
+  width: 100%; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: 0.82rem;
+}
+#modal-root .modal textarea { min-height: 84px; resize: vertical; }
+#modal-root .modal .field-label { display: block; margin: 0.7rem 0 0.3rem; font-size: 0.78rem; font-weight: 700; color: var(--ink-soft); }
+#modal-root .modal .modal-actions { margin-top: 0.8rem; }
+/* Light theme fixes for legacy hard-coded dark colors. */
+[data-theme="light"] .summary-row { border-bottom-color: var(--line); }
+[data-theme="light"] .field-val { color: var(--ink); }
+[data-theme="light"] .field-row:hover, [data-theme="light"] .field-row.active { border-color: var(--ink-soft); background: var(--surface-2); }
+[data-theme="light"] .byte-span.active { outline-color: var(--ink); background: rgba(26, 34, 48, 0.12) !important; }
+[data-theme="light"] button.card-action:hover { border-color: var(--teal); color: var(--teal); }

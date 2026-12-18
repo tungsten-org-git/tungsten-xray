@@ -1,6 +1,8 @@
 /** Contract / Token Analysis tab: search, scan orchestration and form events. */
 
+import { exportDataFile } from './backup.js';
 import { copyFromButton } from './clipboard.js';
+import { getByokRpcs } from './config.js';
 import { DEMO_PRESETS, buildDemoReport } from './demo-reports.js';
 import { setTab, toast } from './dom.js';
 import { openProModal, wireProModal } from './pro-modal.js';
@@ -511,7 +513,10 @@ async function runScan() {
     .split(',')
     .map(value => value.trim())
     .filter(Boolean);
-  if (rpcUrls.length === 0) rpcUrls.push(...chain.rpcs.split(','));
+  if (rpcUrls.length === 0) {
+    const byok = getByokRpcs();
+    rpcUrls.push(...(byok.length ? byok : chain.rpcs.split(',')));
+  }
   const invalid = rpcUrls.find(value => !/^https?:\/\//i.test(value));
   if (invalid) {
     clearError();
@@ -597,6 +602,46 @@ export function wireScanner() {
   if (!scanButton || !addressInput) return;
 
   wireProModal();
+
+  // Export the current scan report as JSON or CSV (shared Tungsten helper).
+  const reportHost = $('scannerReport');
+  if (reportHost) {
+    reportHost.addEventListener('click', event => {
+      const button = event.target.closest('[data-export-report]');
+      if (!button) return;
+      const report = getCurrentReport();
+      if (!report) return;
+      const format = button.dataset.exportReport === 'csv' ? 'csv' : 'json';
+      const simulation = report.simulation || {};
+      const token = report.token || {};
+      const rows = [
+        ['Verdict', report.verdict],
+        ['Grade', report.grade],
+        ['Risk score', report.riskScore],
+        ['Confidence', report.confidence],
+        ['Token', token.name],
+        ['Symbol', token.symbol],
+        ['Address', token.address],
+        ['Chain ID', report.chainId],
+        ['Block', report.blockNumber],
+        ['Buy tax (bps)', simulation.buy?.taxBps],
+        ['Sell tax (bps)', simulation.sell?.taxBps],
+        ['Transfer tax (bps)', simulation.transfer?.taxBps],
+        ['Honeypot', simulation.honeypot],
+        ['Owner', report.ownership?.owner],
+        ['Owner type', report.ownership?.ownerKind],
+        ['Proxy', report.contract?.proxy?.isProxy],
+        ['Verification', report.contract?.verification?.status],
+        ...(report.summary || []).map((line, index) => ['Summary ' + (index + 1), line])
+      ];
+      exportDataFile(format, 'tungsten-xray-' + String(token.address || 'report').slice(0, 10), {
+        data: report,
+        rows,
+        columns: [{ key: 'metric', label: 'Metric' }, { key: 'value', label: 'Value' }]
+      });
+      toast(format === 'csv' ? 'Report CSV exported.' : 'Report JSON exported.');
+    });
+  }
 
   const deepInput = $('scannerDeep');
   deepInput?.addEventListener('change', () => {
@@ -731,7 +776,7 @@ export function wireScanner() {
   });
 
   const rpcInput = $('scannerRpc');
-  if (rpcInput && !rpcInput.value.trim()) rpcInput.value = CHAINS[1].rpcs;
+  if (rpcInput && !rpcInput.value.trim()) rpcInput.value = getByokRpcs().join(', ') || CHAINS[1].rpcs;
 
   // The scanner is the landing tab, so warm its bundle and token list after
   // the first paint instead of waiting for the first keypress.
@@ -803,7 +848,7 @@ function setChain(chainId, options = {}) {
     button.setAttribute('aria-label', 'Scan ' + key + ' on ' + chain.label);
   });
 
-  if (rpcInput) rpcInput.value = chain.rpcs;
+  if (rpcInput) rpcInput.value = getByokRpcs().join(', ') || chain.rpcs;
   const empty = document.querySelector('#scannerReport .scanner-empty');
   if (empty) empty.textContent = emptyText(chain);
   closeSuggestions();

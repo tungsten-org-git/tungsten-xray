@@ -7,6 +7,8 @@
  * locally, and the invite form stays open so the user can retry.
  */
 
+import { hasByokRpc } from './config.js';
+
 export const FREE_SCAN_LIMIT = 3;
 export const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
 export const PRO_INTENT_EVENT = 'pro_intent_click';
@@ -93,6 +95,10 @@ export function evaluateScan(storage, chainSlug, address) {
   }
   if (isPro(store)) {
     return { allowed: true, reason: 'pro', duplicate: known, used: scanned.length, remaining: Infinity };
+  }
+  // Bring-your-own RPC: the user pays for the endpoint, so scans are unlimited.
+  if (hasByokRpc(store)) {
+    return { allowed: true, reason: 'byok', duplicate: known, used: scanned.length, remaining: Infinity };
   }
   const remaining = Math.max(0, FREE_SCAN_LIMIT - scanned.length);
   if (known) {

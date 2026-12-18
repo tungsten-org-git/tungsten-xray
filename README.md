@@ -1,5 +1,5 @@
 ---
-title: Plain-english blockchain xray
+title: Tungsten X-Ray
 emoji: 🔍
 colorFrom: blue
 colorTo: indigo
@@ -13,15 +13,75 @@ tags:
   - visualization
 ---
 
-#  Bitcoin, Ethereum, Base, BSC, and Monero
+# Tungsten X-Ray
 
-- Paste a transaction hash, wallet address, or token contract and it will give you a **plain english** summaryu
+**Stop opening 5 tabs to vet one token.** Paste a transaction hash, wallet address, or token contract and get a plain-English answer in seconds. 100% client-side, no wallet connection, no backend.
 
-### Roadmap
-- Add more chains and coins(I know its infinite, thats the point)
-- ~~Auto-detect chain~~
-- ~~Decipher all of the raw data, not just hex (e.g. [Bitcoin Pizza Day tx raw data](https://www.bitcoin.com/explorer/btc/tx/a1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d/))~~
-- ~~Add wallet analysis~~
-- Add contract analysis
-- add token analysis(flow, contract, smart money, holders)
-Built by **tungsten-fern** — X: https://x.com/tungstenfern — contact: **contact.enforced387@passinbox.com**
+- **Live (Version A, PWA):** https://tungsten-org-tungsten-xray.static.hf.space/
+- **Single-file offline build (Version B):** [`version-b/index.html`](version-b/index.html) — open from `file://`, no network needed for the app shell.
+
+## What it does
+
+- **Transactions** — decode raw hex or fetch by hash on Bitcoin, Ethereum, BNB Smart Chain, Base, Tron, Solana and Monero. Interactive byte map, decoded fields and a plain-English summary.
+- **Wallets** — look up balances and activity for BTC, EVM, Tron, Solana and Monero addresses.
+- **Token Analysis** — scan any ERC-20 contract on Ethereum, Base or BSC. Get a SAFE / CAUTION / DANGER verdict with buy/sell/transfer taxes, honeypot simulation, owner powers, proxy and verification status, top holders and liquidity health.
+- **Export** — every decoded transaction and every scan report exports to JSON or CSV.
+- **Bring your own RPC (BYOK)** — add your own Ethereum/Base/BSC RPC endpoints in Settings. With your own RPC, token scans are unlimited and never use the 3 free hosted-RPC scans. Deep probes stay Pro.
+- **Offline** — installable PWA with a service worker, plus a "Download Offline HTML" button that saves the complete single-file app.
+
+## Privacy
+
+Everything runs in your browser. No wallet connection, no backend, no analytics. Settings, scan history and your custom RPC live in `localStorage` on this device only.
+
+## Backup contract
+
+Settings → Backup & reset exports one JSON file shared by every Tungsten app:
+
+```json
+{ "app": "tungsten-xray", "version": 1, "state": { "...": "..." } }
+```
+
+Import restores the same keys; Reset erases all `xray:*` / `xray.*` local data.
+
+## Run locally
+
+```bash
+# Version A (PWA) — any static server
+cd version-a && python3 -m http.server 8080
+
+# Version B — no server needed
+open version-b/index.html
+```
+
+## Build Version B
+
+```bash
+node scripts/build-single.mjs
+```
+
+The shared build script bundles `version-a/js/app.js` with esbuild, inlines all CSS and the scanner bundle, and writes `version-b/index.html`. Set `ESBUILD_BIN` to use a local esbuild binary; otherwise it runs `npx esbuild@0.25.10`.
+
+## Structure
+
+```
+version-a/          PWA source of truth
+  index.html
+  css/              tokens, base, shell, components, style
+  js/               app modules (shell.js and backup.js are shared)
+  assets/           scanner bundle + social preview
+  icons/            favicon and app icon
+  manifest.json
+  sw.js
+version-b/          generated single-file build
+erc20-scanner/      source for the browser token scanner bundle
+scripts/            build-single.mjs
+build.config.json
+```
+
+## Design
+
+Part of the Tungsten suite. Shared design tokens, 48px top bar, offline status pill, theme toggle and backup contract come from [`tungsten-shell`](https://huggingface.co/spaces/tungsten-org/tungsten-shell).
+
+Built by **Tungsten Fern** — X: [@TungstenFern](https://x.com/TungstenFern) — contact: **contact.enforced387@passinbox.com**
+
+MIT License.

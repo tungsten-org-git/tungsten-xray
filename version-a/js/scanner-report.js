@@ -493,6 +493,8 @@ export function renderReport(report) {
           + ' aria-label="Copy this verdict card as an image" title="Copy this verdict card as an image">Copy Image</button>'
         : '')
       + copyKindButton('json', 'Copy full JSON report', 'Copy JSON')
+      + '<button type="button" class="copy-btn card-action" data-export-report="json" aria-label="Export this report as JSON" title="Export this report as JSON">Export JSON</button>'
+      + '<button type="button" class="copy-btn card-action" data-export-report="csv" aria-label="Export this report as CSV" title="Export this report as CSV">Export CSV</button>'
       + '</div>',
     '<p class="copy-hint report-copy-hint"><span aria-hidden="true">⧉</span> Click any address, value, or summary line in this report to copy it.</p>',
     '<div class="scan-summary card"><h3>Plain-English summary</h3><ul>'

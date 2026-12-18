@@ -122,3 +122,64 @@ export function nativeToken(chainId) {
   const token = NATIVE_TOKENS[Number(chainId)];
   return token ? { sym: token[0], dec: token[1] } : { sym: 'ETH', dec: 18 };
 }
+
+/* ---------- Bring-your-own RPC (BYOK) ---------- */
+// Stored locally in the browser. When set, token scans use these endpoints and
+// do not consume the 3 free hosted-RPC scans. Deep probes stay Pro.
+export const BYOK_RPC_KEY = 'xray.rpc.v1';
+
+function byokStorage(storage) {
+  if (storage) return storage;
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** List of custom RPC URLs saved on this device. */
+export function getByokRpcs(storage) {
+  const store = byokStorage(storage);
+  if (!store) return [];
+  try {
+    const raw = store.getItem(BYOK_RPC_KEY);
+    if (!raw) return [];
+    let parsed = raw;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      // Older plain comma-separated value.
+    }
+    const list = Array.isArray(parsed) ? parsed : String(parsed).split(/[\s,]+/);
+    return list.map(value => String(value || '').trim()).filter(value => /^https?:\/\//i.test(value));
+  } catch {
+    return [];
+  }
+}
+
+/** Save custom RPC URLs. Pass an empty value to clear them. */
+export function setByokRpcs(value, storage) {
+  const store = byokStorage(storage);
+  if (!store) return [];
+  const list = (Array.isArray(value) ? value : String(value || '').split(/[\s,]+/))
+    .map(item => String(item || '').trim())
+    .filter(Boolean);
+  try {
+    if (list.length) store.setItem(BYOK_RPC_KEY, JSON.stringify(list));
+    else store.removeItem(BYOK_RPC_KEY);
+  } catch {
+    // Private mode: the setting still applies for this page.
+  }
+  return list;
+}
+
+export function hasByokRpc(storage) {
+  return getByokRpcs(storage).length > 0;
+}
+
+/** RPC list for an EVM chain: custom BYOK endpoints first, then the defaults. */
+export function evmRpcs(chainId, storage) {
+  const byok = getByokRpcs(storage);
+  if (byok.length) return byok;
+  return EVM_CHAINS[Number(chainId)]?.rpcs || [];
+}

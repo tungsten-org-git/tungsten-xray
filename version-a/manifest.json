@@ -1,0 +1,13 @@
+{
+  "name": "Tungsten X-Ray",
+  "short_name": "X-Ray",
+  "description": "Client-side inspector for Bitcoin, Monero and EVM transactions, wallets and token contracts.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111722",
+  "theme_color": "#111722",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
