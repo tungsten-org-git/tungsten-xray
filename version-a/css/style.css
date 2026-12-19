@@ -506,6 +506,23 @@ body.pro-modal-open { overflow: hidden; }
   line-height: 1.5;
   text-align: center;
 }
+.pro-byok {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+.pro-byok h3 {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+.pro-byok .pro-copy { margin-bottom: 10px; font-size: 0.8rem; }
+.pro-byok-status {
+  margin: 8px 0 0;
+  color: #fda4af;
+  font-size: 0.76rem;
+}
+.verdict-note { margin-top: 6px; }
 .pro-form { margin-top: 12px; }
 .pro-form-row {
   display: grid;

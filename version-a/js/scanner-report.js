@@ -474,6 +474,7 @@ export function renderReport(report) {
     '<div class="scan-verdict-line"><span class="verdict-chip tone-' + verdictTone(report.verdict) + '">' + text(verdict) + '</span>'
       + '<strong>' + text(report.riskScore) + '/100</strong> · ' + text(report.confidence) + ' confidence'
       + '<span class="axis-caption">Trading & Rug Safety</span></div>',
+    '<p class="muted-note verdict-note">Heuristic risk verdict from on-chain data and trade simulation. Not a security audit.</p>',
     '</div>',
     '<div class="scan-hero-meta">Block ' + text(report.blockNumber) + '<br>' + text(durationText(report.durationMs)) + '</div>',
     '</section>',

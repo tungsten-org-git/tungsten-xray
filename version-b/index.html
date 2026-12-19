@@ -1007,6 +1007,23 @@ body.pro-modal-open { overflow: hidden; }
   line-height: 1.5;
   text-align: center;
 }
+.pro-byok {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+.pro-byok h3 {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+.pro-byok .pro-copy { margin-bottom: 10px; font-size: 0.8rem; }
+.pro-byok-status {
+  margin: 8px 0 0;
+  color: #fda4af;
+  font-size: 0.76rem;
+}
+.verdict-note { margin-top: 6px; }
 .pro-form { margin-top: 12px; }
 .pro-form-row {
   display: grid;
@@ -1465,6 +1482,7 @@ body.pro-modal-open { overflow: hidden; }
           <span class="trust-dot" aria-hidden="true"></span>
           <span>100% Client-Side &amp; Read-Only — Never asks to connect your wallet</span>
         </div>
+        <p class="copy-hint"><span aria-hidden="true">ℹ</span> Free: 3 token scans per browser using hosted public RPCs. Add your own RPC in Settings for unlimited scans, or join the Pro waitlist.</p>
         <p class="copy-hint"><span aria-hidden="true">⧉</span> Tip: Click any address, value, or summary text to copy it.</p>
 
         <div class="preset-row" aria-label="Quick test tokens">
@@ -1502,7 +1520,7 @@ body.pro-modal-open { overflow: hidden; }
       </div>
 
       <div id="scannerReport" class="scanner-report">
-        <div class="scanner-empty">Pick an Ethereum, Base or BSC preset, search by name, or paste a token address. The report shows trading safety, contract powers, maturity, top holders and liquidity health.</div>
+        <div class="scanner-empty">Pick an Ethereum, Base or BSC preset, search by name, or paste a token address. The report shows a heuristic risk verdict (not a security audit) plus trading safety, contract powers, maturity, top holders and liquidity health.</div>
       </div>
     </div>
 
@@ -1567,7 +1585,7 @@ body.pro-modal-open { overflow: hidden; }
       <div id="proModalStepOne">
         <div class="pro-kicker">Early access · One-time pack</div>
         <h2 id="proModalTitle">Unlock Unlimited Deep Scans &amp; Pro Simulations — $15 One-Time Pack</h2>
-        <p class="pro-copy" id="proModalIntro">You have used all 3 free token scans. Pro unlocks unlimited scans and deep probes.</p>
+        <p class="pro-copy" id="proModalIntro">You have used all 3 free token scans for hosted public RPCs. Unlock unlimited scans and deep probes with Pro, or add your own RPC on the next step.</p>
         <ul class="pro-list">
           <li>Unlimited token scans on Ethereum, Base and BSC</li>
           <li>Deep block and time-offset tax probes</li>
@@ -1580,7 +1598,7 @@ body.pro-modal-open { overflow: hidden; }
       <div id="proModalStepTwo" hidden>
         <div class="pro-kicker">Step 2 of 2 · Join the invite list</div>
         <h2 id="proInviteTitle">Get Pro Access ($15) — join the early-access list</h2>
-        <p class="pro-copy">Pro Access is currently in early access. We're rolling out Pro accounts slowly to keep RPC speeds fast and zero-latency. Drop your X @handle or Email below if you'd like an invite + 25 bonus scans when a spot opens up—no spam, ever.</p>
+        <p class="pro-copy">Pro Access is currently in early access. Drop your X @handle or Email below if you'd like an invite + 25 bonus scans when a spot opens up—no spam, ever. Waitlist sign-ups are sent to our inbox through Web3Forms, a third-party form service.</p>
         <form id="proInviteForm" class="pro-form">
           <label class="field-label" for="proHandleInput">Your X @handle or email</label>
           <div class="pro-form-row">
@@ -1590,6 +1608,18 @@ body.pro-modal-open { overflow: hidden; }
           </div>
           <p class="pro-error" id="proInviteError" role="alert" hidden></p>
         </form>
+        <div class="pro-byok">
+          <h3>Or scan now with your own RPC</h3>
+          <p class="pro-copy">Add your own Ethereum, Base or BSC RPC endpoint. Token scans are unlimited and do not use the 3 free hosted-RPC scans. No waitlist needed.</p>
+          <label class="field-label" for="proByokInput">RPC endpoint URLs (comma separated)</label>
+          <div class="pro-form-row">
+            <input id="proByokInput" class="scanner-input" type="text" spellcheck="false" autocomplete="off"
+              placeholder="https://your-rpc.example" />
+            <button type="button" class="primary" id="proByokSave">Use my RPC</button>
+          </div>
+          <p class="pro-byok-status" id="proByokStatus" role="status" hidden></p>
+        </div>
+        <p class="pro-fineprint">Waitlist sign-ups go through Web3Forms. NO wallet connection is used.</p>
         <button type="button" class="pro-link" id="proInviteSkip">Not now, keep using the free scans</button>
       </div>
 
@@ -28149,6 +28179,13 @@ ${r.join(`
     if (intro) {
       intro.textContent = context.reason === "scan" ? "You have used all 3 free token scans. Pro unlocks unlimited scans and deep probes." : "Deep probes run 6 extra block and time-offset simulations. They are part of Pro.";
     }
+    const byokInput = $2("proByokInput");
+    if (byokInput) byokInput.value = getByokRpcs().join(", ");
+    const byokStatus = $2("proByokStatus");
+    if (byokStatus) {
+      byokStatus.hidden = true;
+      byokStatus.textContent = "";
+    }
     if (hasRequestedInvite()) {
       openAtStep(3);
     } else {
@@ -28222,6 +28259,34 @@ ${r.join(`
     });
     $2("proInviteForm")?.addEventListener("submit", (event) => {
       onInviteSubmit(event).catch(() => setInlineError("The request could not be sent. Try again in a moment."));
+    });
+    $2("proByokSave")?.addEventListener("click", () => {
+      const input2 = $2("proByokInput");
+      const status = $2("proByokStatus");
+      const urls = String(input2?.value || "").split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
+      const fail = (message) => {
+        if (!status) return;
+        status.hidden = false;
+        status.textContent = message;
+      };
+      if (!urls.length) {
+        fail("Enter at least one RPC endpoint URL, for example https://your-rpc.example.");
+        return;
+      }
+      const invalid = urls.find((value) => !/^https?:\/\//i.test(value));
+      if (invalid) {
+        fail("RPC endpoints must start with http:// or https://: " + invalid);
+        return;
+      }
+      setByokRpcs(urls.join(", "));
+      const scannerRpc = $2("scannerRpc");
+      if (scannerRpc) scannerRpc.value = urls.join(", ");
+      if (status) {
+        status.hidden = false;
+        status.textContent = "Saved. Token scans are now unlimited with your RPC.";
+      }
+      toast("Custom RPC saved. Token scans are now unlimited with your RPC.");
+      closeProModal();
     });
     $2("proInviteSkip")?.addEventListener("click", closeProModal);
     $2("proModalClose")?.addEventListener("click", closeProModal);
@@ -28958,6 +29023,7 @@ ${r.join(`
       '<div class="scan-token-name" data-copy="' + text(name + symbol) + '"><span class="report-chain-pill">' + text(CHAIN_PILLS[Number(report.chainId)] || "CHAIN " + report.chainId) + "</span>" + text(name) + "<span>" + text(symbol) + "</span>" + (report.blueChip ? '<span class="blue-chip-badge">Verified Blue-Chip Asset</span>' : "") + "</div>",
       '<div class="scan-token-address">' + (report.demo ? '<span class="demo-address copy-address" data-copy="' + text(report.token.address) + '" title="Synthetic demo address \u2014 click to copy">' + text(report.token.address) + "</span>" : addressLink(report.token.address, "token contract address", report.chainId)) + '<span class="token-explorers">' + tokenExplorerLinks(report) + "</span></div>",
       '<div class="scan-verdict-line"><span class="verdict-chip tone-' + verdictTone(report.verdict) + '">' + text(verdict) + "</span><strong>" + text(report.riskScore) + "/100</strong> \xB7 " + text(report.confidence) + ' confidence<span class="axis-caption">Trading & Rug Safety</span></div>',
+      '<p class="muted-note verdict-note">Heuristic risk verdict from on-chain data and trade simulation. Not a security audit.</p>',
       "</div>",
       '<div class="scan-hero-meta">Block ' + text(report.blockNumber) + "<br>" + text(durationText(report.durationMs)) + "</div>",
       "</section>",
@@ -29487,7 +29553,7 @@ ${r.join(`
   }
   function emptyText(chain) {
     const article = /^[aeiou]/i.test(chain.label) ? "an" : "a";
-    return "Pick " + article + " " + chain.label + " preset, search by name, or paste a token address. The report shows trading safety, contract powers, top holders and liquidity health.";
+    return "Pick " + article + " " + chain.label + " preset, search by name, or paste a token address. The report shows a heuristic risk verdict (not a security audit) plus trading safety, contract powers, top holders and liquidity health.";
   }
   function setStatus(message, busy) {
     const status = $5("scannerStatus");
@@ -30931,7 +30997,7 @@ ${document.documentElement.outerHTML}`;
       title: "Settings",
       html: `<section class="settings-section">
       <h3>${icon("settings")} Custom RPC (bring your own)</h3>
-      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. With your own RPC, token scans are unlimited and never use the 3 free hosted-RPC scans. Deep probes stay Pro.</p>
+      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. Hosted public RPCs give 3 free token scans per browser. With your own RPC, token scans are unlimited and never use the free hosted-RPC scans. Deep probes stay Pro.</p>
       <label class="field-label" for="byokRpcInput">RPC endpoint URLs</label>
       <textarea id="byokRpcInput" spellcheck="false" placeholder="https://your-rpc.example">${esc(byok)}</textarea>
       <div class="modal-actions modal-actions--left">

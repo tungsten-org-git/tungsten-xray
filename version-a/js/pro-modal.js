@@ -3,6 +3,8 @@
  * dialog to the invite form. No payment is taken and no wallet is requested.
  */
 
+import { getByokRpcs, setByokRpcs } from './config.js';
+import { toast } from './dom.js';
 import {
   buildIntentPayload,
   buildInvitePayload,
@@ -73,6 +75,13 @@ export function openProModal(options = {}) {
     intro.textContent = context.reason === 'scan'
       ? 'You have used all 3 free token scans. Pro unlocks unlimited scans and deep probes.'
       : 'Deep probes run 6 extra block and time-offset simulations. They are part of Pro.';
+  }
+  const byokInput = $('proByokInput');
+  if (byokInput) byokInput.value = getByokRpcs().join(', ');
+  const byokStatus = $('proByokStatus');
+  if (byokStatus) {
+    byokStatus.hidden = true;
+    byokStatus.textContent = '';
   }
   if (hasRequestedInvite()) {
     openAtStep(3);
@@ -154,6 +163,34 @@ export function wireProModal() {
   });
   $('proInviteForm')?.addEventListener('submit', (event) => {
     onInviteSubmit(event).catch(() => setInlineError('The request could not be sent. Try again in a moment.'));
+  });
+  $('proByokSave')?.addEventListener('click', () => {
+    const input = $('proByokInput');
+    const status = $('proByokStatus');
+    const urls = String(input?.value || '').split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
+    const fail = (message) => {
+      if (!status) return;
+      status.hidden = false;
+      status.textContent = message;
+    };
+    if (!urls.length) {
+      fail('Enter at least one RPC endpoint URL, for example https://your-rpc.example.');
+      return;
+    }
+    const invalid = urls.find((value) => !/^https?:\/\//i.test(value));
+    if (invalid) {
+      fail('RPC endpoints must start with http:// or https://: ' + invalid);
+      return;
+    }
+    setByokRpcs(urls.join(', '));
+    const scannerRpc = $('scannerRpc');
+    if (scannerRpc) scannerRpc.value = urls.join(', ');
+    if (status) {
+      status.hidden = false;
+      status.textContent = 'Saved. Token scans are now unlimited with your RPC.';
+    }
+    toast('Custom RPC saved. Token scans are now unlimited with your RPC.');
+    closeProModal();
   });
   $('proInviteSkip')?.addEventListener('click', closeProModal);
   $('proModalClose')?.addEventListener('click', closeProModal);

@@ -148,7 +148,7 @@ function readScannerUrl() {
 function emptyText(chain) {
   const article = /^[aeiou]/i.test(chain.label) ? 'an' : 'a';
   return 'Pick ' + article + ' ' + chain.label
-    + ' preset, search by name, or paste a token address. The report shows trading safety, contract powers, top holders and liquidity health.';
+    + ' preset, search by name, or paste a token address. The report shows a heuristic risk verdict (not a security audit) plus trading safety, contract powers, top holders and liquidity health.';
 }
 
 function setStatus(message, busy) {
