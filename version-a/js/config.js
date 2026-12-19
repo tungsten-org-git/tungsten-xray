@@ -125,7 +125,7 @@ export function nativeToken(chainId) {
 
 /* ---------- Bring-your-own RPC (BYOK) ---------- */
 // Stored locally in the browser. When set, token scans use these endpoints and
-// do not consume the 3 free hosted-RPC scans. Deep probes stay Pro.
+// do not consume the 3 free daily hosted-RPC scans. Deep probes stay Pro.
 export const BYOK_RPC_KEY = 'xray.rpc.v1';
 
 function byokStorage(storage) {

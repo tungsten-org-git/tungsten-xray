@@ -480,7 +480,7 @@ export function renderReport(report) {
     '</section>',
     (report.demo
       ? '<div class="demo-banner"><strong>Sample report.</strong> Pre-computed example data, not a live scan. '
-        + 'It does not use one of your 3 free scans.</div>'
+        + 'It does not use one of your 3 free daily scans.</div>'
       : ''),
     blueChipNote(report),
     '<div class="report-actions">'

@@ -1482,7 +1482,7 @@ body.pro-modal-open { overflow: hidden; }
           <span class="trust-dot" aria-hidden="true"></span>
           <span>100% Client-Side &amp; Read-Only — Never asks to connect your wallet</span>
         </div>
-        <p class="copy-hint"><span aria-hidden="true">ℹ</span> Free: 3 token scans per browser using hosted public RPCs. Add your own RPC in Settings for unlimited scans, or join the Pro waitlist.</p>
+        <p class="copy-hint"><span aria-hidden="true">ℹ</span> Free: 3 token scans per day using hosted public RPCs (resets each day, local time). Add your own RPC in Settings for unlimited scans, or join the Pro waitlist.</p>
         <p class="copy-hint"><span aria-hidden="true">⧉</span> Tip: Click any address, value, or summary text to copy it.</p>
 
         <div class="preset-row" aria-label="Quick test tokens">
@@ -1585,7 +1585,7 @@ body.pro-modal-open { overflow: hidden; }
       <div id="proModalStepOne">
         <div class="pro-kicker">Early access · One-time pack</div>
         <h2 id="proModalTitle">Unlock Unlimited Deep Scans &amp; Pro Simulations — $15 One-Time Pack</h2>
-        <p class="pro-copy" id="proModalIntro">You have used all 3 free token scans for hosted public RPCs. Unlock unlimited scans and deep probes with Pro, or add your own RPC on the next step.</p>
+        <p class="pro-copy" id="proModalIntro">You have used all 3 free token scans for today. They reset tomorrow. Unlock unlimited scans now and deep probes with Pro, or add your own RPC on the next step.</p>
         <ul class="pro-list">
           <li>Unlimited token scans on Ethereum, Base and BSC</li>
           <li>Deep block and time-offset tax probes</li>
@@ -1610,7 +1610,7 @@ body.pro-modal-open { overflow: hidden; }
         </form>
         <div class="pro-byok">
           <h3>Or scan now with your own RPC</h3>
-          <p class="pro-copy">Add your own Ethereum, Base or BSC RPC endpoint. Token scans are unlimited and do not use the 3 free hosted-RPC scans. No waitlist needed.</p>
+          <p class="pro-copy">Add your own Ethereum, Base or BSC RPC endpoint. Token scans are unlimited and do not use the 3 free daily hosted-RPC scans. No waitlist needed.</p>
           <label class="field-label" for="proByokInput">RPC endpoint URLs (comma separated)</label>
           <div class="pro-form-row">
             <input id="proByokInput" class="scanner-input" type="text" spellcheck="false" autocomplete="off"
@@ -27894,6 +27894,7 @@ ${r.join(`
   var PRO_INVITE_EVENT = "pro_invite_request";
   var STORAGE_KEYS = {
     scans: "xray:free-scans:v1",
+    scanDay: "xray:free-scans-day:v1",
     pro: "xray:pro:v1",
     invite: "xray:pro-invite:v1",
     handle: "xray:pro-handle:v1",
@@ -27928,9 +27929,39 @@ ${r.join(`
   function scanKey(chainSlug2, address) {
     return `${String(chainSlug2 || "ethereum").toLowerCase()}:${String(address || "").toLowerCase()}`;
   }
-  function readScannedKeys(storage) {
-    const value = readJson(safeStorage(storage), STORAGE_KEYS.scans, []);
-    return Array.isArray(value) ? value.filter((item) => typeof item === "string" && item.includes(":0x")) : [];
+  function scanDayKey(now = /* @__PURE__ */ new Date()) {
+    const date = now instanceof Date ? now : new Date(now);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  function readScanDay(store) {
+    try {
+      return store?.getItem(STORAGE_KEYS.scanDay) || null;
+    } catch {
+      return null;
+    }
+  }
+  function writeScanDay(store, now) {
+    try {
+      store?.setItem(STORAGE_KEYS.scanDay, scanDayKey(now));
+    } catch {
+    }
+  }
+  function readScannedKeys(storage, now = /* @__PURE__ */ new Date()) {
+    const store = safeStorage(storage);
+    const value = readJson(store, STORAGE_KEYS.scans, []);
+    const list = Array.isArray(value) ? value.filter((item) => typeof item === "string" && item.includes(":0x")) : [];
+    if (!list.length) return [];
+    const savedDay = readScanDay(store);
+    const today = scanDayKey(now);
+    if (!savedDay) {
+      writeScanDay(store, now);
+      return list;
+    }
+    if (savedDay !== today) return [];
+    return list;
   }
   function isPro(storage) {
     try {
@@ -27946,10 +27977,10 @@ ${r.join(`
       return false;
     }
   }
-  function evaluateScan(storage, chainSlug2, address) {
+  function evaluateScan(storage, chainSlug2, address, now = /* @__PURE__ */ new Date()) {
     const store = safeStorage(storage);
     const key = scanKey(chainSlug2, address);
-    const scanned = readScannedKeys(store);
+    const scanned = readScannedKeys(store, now);
     const known = scanned.includes(key);
     if (!EVM_ADDRESS.test(String(address || ""))) {
       return { allowed: false, reason: "invalid", duplicate: false, used: scanned.length, remaining: 0 };
@@ -27969,15 +28000,14 @@ ${r.join(`
     }
     return { allowed: false, reason: "limit", duplicate: false, used: scanned.length, remaining: 0 };
   }
-  function recordCompletedScan(storage, chainSlug2, address) {
+  function recordCompletedScan(storage, chainSlug2, address, now = /* @__PURE__ */ new Date()) {
     const store = safeStorage(storage);
-    if (!EVM_ADDRESS.test(String(address || ""))) return readScannedKeys(store);
-    const scanned = readScannedKeys(store);
+    if (!EVM_ADDRESS.test(String(address || ""))) return readScannedKeys(store, now);
+    const scanned = readScannedKeys(store, now);
     const key = scanKey(chainSlug2, address);
-    if (!scanned.includes(key)) {
-      scanned.push(key);
-      writeJson(store, STORAGE_KEYS.scans, scanned);
-    }
+    if (!scanned.includes(key)) scanned.push(key);
+    writeJson(store, STORAGE_KEYS.scans, scanned);
+    writeScanDay(store, now);
     return scanned;
   }
   function evaluateDeepProbe(storage) {
@@ -28177,7 +28207,7 @@ ${r.join(`
     };
     const intro = $2("proModalIntro");
     if (intro) {
-      intro.textContent = context.reason === "scan" ? "You have used all 3 free token scans. Pro unlocks unlimited scans and deep probes." : "Deep probes run 6 extra block and time-offset simulations. They are part of Pro.";
+      intro.textContent = context.reason === "scan" ? "You have used all 3 free token scans for today. They reset tomorrow. Pro unlocks unlimited scans now and deep probes." : "Deep probes run 6 extra block and time-offset simulations. They are part of Pro.";
     }
     const byokInput = $2("proByokInput");
     if (byokInput) byokInput.value = getByokRpcs().join(", ");
@@ -29027,7 +29057,7 @@ ${r.join(`
       "</div>",
       '<div class="scan-hero-meta">Block ' + text(report.blockNumber) + "<br>" + text(durationText(report.durationMs)) + "</div>",
       "</section>",
-      report.demo ? '<div class="demo-banner"><strong>Sample report.</strong> Pre-computed example data, not a live scan. It does not use one of your 3 free scans.</div>' : "",
+      report.demo ? '<div class="demo-banner"><strong>Sample report.</strong> Pre-computed example data, not a live scan. It does not use one of your 3 free daily scans.</div>' : "",
       blueChipNote(report),
       '<div class="report-actions"><span class="muted-note">Share this report</span>' + copyKindButton("share", "Copy a share link that opens this scan", "Copy share link") + copyKindButton("summary", "Copy plain-English summary", "Copy summary") + '<button type="button" class="copy-btn card-action" data-share-card="download" aria-label="Download this verdict as a PNG card" title="Download this verdict as a PNG card">Download Card</button>' + (canCopyImage() ? '<button type="button" class="copy-btn card-action" data-share-card="copy" aria-label="Copy this verdict card as an image" title="Copy this verdict card as an image">Copy Image</button>' : "") + copyKindButton("json", "Copy full JSON report", "Copy JSON") + '<button type="button" class="copy-btn card-action" data-export-report="json" aria-label="Export this report as JSON" title="Export this report as JSON">Export JSON</button><button type="button" class="copy-btn card-action" data-export-report="csv" aria-label="Export this report as CSV" title="Export this report as CSV">Export CSV</button></div>',
       '<p class="copy-hint report-copy-hint"><span aria-hidden="true">\u29C9</span> Click any address, value, or summary line in this report to copy it.</p>',
@@ -29833,7 +29863,7 @@ ${r.join(`
     }
     closeSuggestions();
     clearError2();
-    setStatus("Sample report loaded. This example does not use one of your 3 free scans.", false);
+    setStatus("Sample report loaded. This example does not use one of your 3 free daily scans.", false);
     renderReport(report);
     syncDemoUrl(id2);
   }
@@ -30997,7 +31027,7 @@ ${document.documentElement.outerHTML}`;
       title: "Settings",
       html: `<section class="settings-section">
       <h3>${icon("settings")} Custom RPC (bring your own)</h3>
-      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. Hosted public RPCs give 3 free token scans per browser. With your own RPC, token scans are unlimited and never use the free hosted-RPC scans. Deep probes stay Pro.</p>
+      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. Hosted public RPCs give 3 free token scans per day (local time); the count resets each day. With your own RPC, token scans are unlimited and never use the free daily hosted-RPC scans. Deep probes stay Pro.</p>
       <label class="field-label" for="byokRpcInput">RPC endpoint URLs</label>
       <textarea id="byokRpcInput" spellcheck="false" placeholder="https://your-rpc.example">${esc(byok)}</textarea>
       <div class="modal-actions modal-actions--left">

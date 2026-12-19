@@ -73,7 +73,7 @@ export function openProModal(options = {}) {
   const intro = $('proModalIntro');
   if (intro) {
     intro.textContent = context.reason === 'scan'
-      ? 'You have used all 3 free token scans. Pro unlocks unlimited scans and deep probes.'
+      ? 'You have used all 3 free token scans for today. They reset tomorrow. Pro unlocks unlimited scans now and deep probes.'
       : 'Deep probes run 6 extra block and time-offset simulations. They are part of Pro.';
   }
   const byokInput = $('proByokInput');

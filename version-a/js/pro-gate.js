@@ -2,7 +2,8 @@
  * Free-scan quota, Pro intent capture and Web3Forms delivery.
  *
  * All state is local. A scan is counted only after a completed report; invalid
- * input and a repeat scan of an already-counted token are always free.
+ * input and a repeat scan of an already-counted token are always free. The
+ * free allowance is 3 scans per local calendar day and resets on the next day.
  * Web3Forms delivery never throws. A missing key or a failed request is logged
  * locally, and the invite form stays open so the user can retry.
  */
@@ -16,6 +17,7 @@ export const PRO_INVITE_EVENT = 'pro_invite_request';
 
 export const STORAGE_KEYS = {
   scans: 'xray:free-scans:v1',
+  scanDay: 'xray:free-scans-day:v1',
   pro: 'xray:pro:v1',
   invite: 'xray:pro-invite:v1',
   handle: 'xray:pro-handle:v1',
@@ -58,11 +60,48 @@ export function scanKey(chainSlug, address) {
   return `${String(chainSlug || 'ethereum').toLowerCase()}:${String(address || '').toLowerCase()}`;
 }
 
-export function readScannedKeys(storage) {
-  const value = readJson(safeStorage(storage), STORAGE_KEYS.scans, []);
-  return Array.isArray(value)
+/** Local calendar day key, for example 2026-12-19. */
+export function scanDayKey(now = new Date()) {
+  const date = now instanceof Date ? now : new Date(now);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function readScanDay(store) {
+  try {
+    return store?.getItem(STORAGE_KEYS.scanDay) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeScanDay(store, now) {
+  try {
+    store?.setItem(STORAGE_KEYS.scanDay, scanDayKey(now));
+  } catch {
+    // Quota or private mode: the quota still works for this page.
+  }
+}
+
+/** Scans recorded today. A list from a past day is ignored, so the cap resets daily. */
+export function readScannedKeys(storage, now = new Date()) {
+  const store = safeStorage(storage);
+  const value = readJson(store, STORAGE_KEYS.scans, []);
+  const list = Array.isArray(value)
     ? value.filter((item) => typeof item === 'string' && item.includes(':0x'))
     : [];
+  if (!list.length) return [];
+  const savedDay = readScanDay(store);
+  const today = scanDayKey(now);
+  // Lists from older builds have no day key. Stamp them as today, so they reset tomorrow.
+  if (!savedDay) {
+    writeScanDay(store, now);
+    return list;
+  }
+  if (savedDay !== today) return [];
+  return list;
 }
 
 export function isPro(storage) {
@@ -85,10 +124,10 @@ export function hasRequestedInvite(storage) {
  * Decide whether a scan may start. Only completed unique scans count, and a
  * token that is already in the log never consumes another free slot.
  */
-export function evaluateScan(storage, chainSlug, address) {
+export function evaluateScan(storage, chainSlug, address, now = new Date()) {
   const store = safeStorage(storage);
   const key = scanKey(chainSlug, address);
-  const scanned = readScannedKeys(store);
+  const scanned = readScannedKeys(store, now);
   const known = scanned.includes(key);
   if (!EVM_ADDRESS.test(String(address || ''))) {
     return { allowed: false, reason: 'invalid', duplicate: false, used: scanned.length, remaining: 0 };
@@ -111,15 +150,14 @@ export function evaluateScan(storage, chainSlug, address) {
 }
 
 /** Record a scan only after the report completed successfully. */
-export function recordCompletedScan(storage, chainSlug, address) {
+export function recordCompletedScan(storage, chainSlug, address, now = new Date()) {
   const store = safeStorage(storage);
-  if (!EVM_ADDRESS.test(String(address || ''))) return readScannedKeys(store);
-  const scanned = readScannedKeys(store);
+  if (!EVM_ADDRESS.test(String(address || ''))) return readScannedKeys(store, now);
+  const scanned = readScannedKeys(store, now);
   const key = scanKey(chainSlug, address);
-  if (!scanned.includes(key)) {
-    scanned.push(key);
-    writeJson(store, STORAGE_KEYS.scans, scanned);
-  }
+  if (!scanned.includes(key)) scanned.push(key);
+  writeJson(store, STORAGE_KEYS.scans, scanned);
+  writeScanDay(store, now);
   return scanned;
 }
 

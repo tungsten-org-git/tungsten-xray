@@ -17,7 +17,7 @@ tags:
 
 **Stop opening 5 tabs to vet one token.** Paste a transaction hash, wallet address, or token contract and get a plain-English answer in seconds. 100% client-side, no wallet connection, no backend of our own.
 
-**Free limit, stated upfront:** token scans use hosted public RPCs and include **3 free token scans per browser**. After that, add your own RPC endpoint (BYOK) for unlimited scans, or join the Pro waitlist. Deep probes stay part of Pro.
+**Free limit, stated upfront:** token scans use hosted public RPCs and include **3 free token scans per day** (local time). The count resets each day. After the daily cap, add your own RPC endpoint (BYOK) for unlimited scans, or join the Pro waitlist. Deep probes stay part of Pro.
 
 **What the verdict means:** SAFE / CAUTION / DANGER are heuristic risk verdicts built from public on-chain data and trade simulation. They are not security audits and do not guarantee that a token is safe.
 
@@ -30,7 +30,7 @@ tags:
 - **Wallets** — look up balances and activity for BTC, EVM, Tron, Solana and Monero addresses.
 - **Token Analysis** — scan any ERC-20 contract on Ethereum, Base or BSC. Get a heuristic SAFE / CAUTION / DANGER risk verdict with buy/sell/transfer taxes, honeypot simulation, owner powers, proxy and verification status, top holders and liquidity health. This is a risk signal, not a security audit.
 - **Export** — every decoded transaction and every scan report exports to JSON or CSV.
-- **Bring your own RPC (BYOK)** — add your own Ethereum/Base/BSC RPC endpoints in Settings, or directly in the Pro waitlist dialog. With your own RPC, token scans are unlimited and never use the 3 free hosted-RPC scans. Deep probes stay Pro.
+- **Bring your own RPC (BYOK)** — add your own Ethereum/Base/BSC RPC endpoints in Settings, or directly in the Pro waitlist dialog. With your own RPC, token scans are unlimited and never use the 3 free daily hosted-RPC scans. Deep probes stay Pro.
 - **Pro waitlist** — when free scans run out, the dialog offers two paths: join the Pro waitlist or paste your own RPC and keep scanning. Waitlist sign-ups are submitted through Web3Forms (a third-party form service) to our inbox. No wallet connection is used.
 - **Offline** — installable PWA with a service worker, plus a "Download Offline HTML" button that saves the complete single-file app.
 

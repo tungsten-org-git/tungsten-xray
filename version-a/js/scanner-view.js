@@ -474,7 +474,7 @@ function runDemo(id) {
   }
   closeSuggestions();
   clearError();
-  setStatus('Sample report loaded. This example does not use one of your 3 free scans.', false);
+  setStatus('Sample report loaded. This example does not use one of your 3 free daily scans.', false);
   renderReport(report);
   syncDemoUrl(id);
 }
