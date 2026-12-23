@@ -11,7 +11,7 @@ tags:
 - blockchain
 - developer-tools
 - visualization
-short_description: Plain-English crypto tx, wallet & token r
+short_description: Plain-English crypto tx, wallet & token risk breakdown
 ---
 
 # Tungsten X-Ray
