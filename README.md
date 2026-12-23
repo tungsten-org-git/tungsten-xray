@@ -7,10 +7,11 @@ sdk: static
 license: mit
 pinned: true
 tags:
-  - cryptography
-  - blockchain
-  - developer-tools
-  - visualization
+- cryptography
+- blockchain
+- developer-tools
+- visualization
+short_description: Plain-English crypto tx, wallet & token r
 ---
 
 # Tungsten X-Ray
