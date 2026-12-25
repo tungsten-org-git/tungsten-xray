@@ -7,6 +7,8 @@ import { DEMO_PRESETS, buildDemoReport } from './demo-reports.js';
 import { setTab, toast } from './dom.js';
 import { openProModal, wireProModal } from './pro-modal.js';
 import { evaluateDeepProbe, evaluateScan, recordCompletedScan } from './pro-gate.js';
+import { trackEvent } from './metrics.js';
+import { addRecentScan, entryKey, getCachedReport, putCachedReport, readLastChain, readRecentScans, saveLastChain } from './scan-store.js';
 import { canCopyImage, copyShareCard, downloadShareCard } from './share-card.js';
 import { copyPayload, getCurrentReport, renderLivePartial, renderReport, resetLivePartial } from './scanner-report.js';
 import { durationText, shortAddress, text, usd } from './scanner-format.js';
@@ -58,6 +60,7 @@ let suggestionIndex = -1;
 let activeScanAddress = '';
 let activeChain = 1;
 let scanGeneration = 0;
+let shownCacheKey = null;
 let autoScanTimer = null;
 let lastAutoScanValue = '';
 let flowRunId = 0;
@@ -76,6 +79,53 @@ function chainIdFromSlug(value) {
 
 function chainSlug(chainId) {
   return CHAIN_SLUGS[chainId] || 'ethereum';
+}
+
+function formattedTime(ms) {
+  try {
+    return new Date(ms || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return 'earlier today';
+  }
+}
+
+/** Saved result from today, shown without a network call or a free scan. */
+function showCachedReport(cached, key, address) {
+  renderReport(cached.report);
+  shownCacheKey = key;
+  setStatus('Showing today\'s saved result from ' + formattedTime(cached.savedAt) + ' (no free scan used). Click “Scan token” again to refresh.', false);
+  syncScannerUrl({ chainId: activeChainId, token: address });
+}
+
+/** Small chips for the last scans on this device. A click reopens the token. */
+function renderRecentScans() {
+  const host = $('recentScans');
+  const row = $('recentScansRow');
+  if (!host || !row) return;
+  const list = readRecentScans();
+  host.innerHTML = '';
+  if (!list.length) {
+    row.hidden = true;
+    return;
+  }
+  row.hidden = false;
+  list.forEach(item => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = (item.symbol || shortAddress(item.address)) + (item.verdict ? ' · ' + item.verdict : '');
+    button.title = (item.name ? item.name + ' — ' : '') + item.address;
+    button.addEventListener('click', () => {
+      const input = $('scannerAddress');
+      if (!input) return;
+      setChain(item.chainId, { sync: false });
+      input.value = item.address;
+      lastAutoScanValue = '';
+      closeSuggestions();
+      clearError();
+      runScan().catch(error => showError(error && error.message ? error.message : String(error)));
+    });
+    host.appendChild(button);
+  });
 }
 
 function syncScannerUrl(options = {}) {
@@ -474,7 +524,7 @@ function runDemo(id) {
   }
   closeSuggestions();
   clearError();
-  setStatus('Sample report loaded. This example does not use one of your 3 free daily scans.', false);
+  setStatus('Sample report loaded. This example does not use one of your 10 free daily scans.', false);
   renderReport(report);
   syncDemoUrl(id);
 }
@@ -491,7 +541,7 @@ function runLiveExample(address, chainId) {
   runScan().catch(error => showError(error && error.message ? error.message : String(error)));
 }
 
-async function runScan() {
+async function runScan(options = {}) {
   if (running) return;
   const addressInput = $('scannerAddress');
   const rpcInput = $('scannerRpc');
@@ -538,6 +588,18 @@ async function runScan() {
     return;
   }
 
+  const cacheKey = entryKey(chainSlug(activeChainId), address);
+  const wantsFresh = options.force === true || Boolean(deepInput && deepInput.checked);
+  if (!wantsFresh) {
+    const cached = getCachedReport(chainSlug(activeChainId), address);
+    if (cached) {
+      // Only a scan that is allowed to start may change the shareable URL.
+      syncScannerUrl({ chainId: activeChainId, token: address });
+      showCachedReport(cached, cacheKey, address);
+      return;
+    }
+  }
+
   // Only a scan that is allowed to start may change the shareable URL.
   syncScannerUrl({ chainId: activeChainId, token: address });
   running = true;
@@ -556,6 +618,7 @@ async function runScan() {
 
   try {
     const scanner = await loadScannerModule();
+    trackEvent('scan_started');
     const result = await scanner.scanTokenBrowser({
       address,
       chainId: activeChain,
@@ -571,8 +634,22 @@ async function runScan() {
     if (generation !== scanGeneration) return;
     setStatus('Scan finished in ' + durationText(result.durationMs) + '.', false);
     renderReport(result.report);
+    shownCacheKey = null;
     // Only a completed report uses one of the free scans.
     recordCompletedScan(undefined, chainSlug(activeChain), activeScanAddress);
+    putCachedReport(chainSlug(activeChain), activeScanAddress, result.report);
+    addRecentScan({
+      chainId: activeChain,
+      chainSlug: chainSlug(activeChain),
+      address: activeScanAddress,
+      symbol: result.report && result.report.token && result.report.token.symbol,
+      name: result.report && result.report.token && result.report.token.name,
+      verdict: result.report && result.report.verdict,
+      riskScore: result.report && result.report.riskScore
+    });
+    renderRecentScans();
+    trackEvent('scan_finished');
+    try { window.dispatchEvent(new Event('tungsten:task-done')); } catch (error) { /* install hint is optional */ }
     // Start the optional flow card after the verdict and card data are ready.
     startTokenFlow({
       address,
@@ -585,7 +662,11 @@ async function runScan() {
     if (generation !== scanGeneration) return;
     setStatus('', false);
     const message = error && error.message ? error.message : String(error);
-    showError(message + ' If the RPC blocks browser requests, try another endpoint or a public RPC that allows CORS.');
+    const busy = /timeout|HTTP 4\d\d|HTTP 5\d\d|rate|fetch|network/i.test(message);
+    const hint = busy
+      ? ' The public RPC may be busy. Wait a minute and try again, or add your own RPC under Advanced settings (BYOK).'
+      : ' If the RPC blocks browser requests, try another public RPC in Advanced settings or add your own RPC (BYOK).';
+    showError(message + hint);
   } finally {
     if (generation === scanGeneration) scanGeneration += 1;
     running = false;
@@ -674,7 +755,8 @@ export function wireScanner() {
   });
 
   const initialUrl = readScannerUrl();
-  setChain(initialUrl.chainId || 1, { sync: false });
+  setChain(initialUrl.chainId || readLastChain(1), { sync: false });
+  renderRecentScans();
   const initialDemo = new URLSearchParams(location.search).get('demo');
   if (initialDemo && buildDemoReport(initialDemo)) {
     runDemo(initialDemo);
@@ -692,7 +774,8 @@ export function wireScanner() {
 
   scanButton.addEventListener('click', () => {
     closeSuggestions();
-    runScan().catch(error => showError(error && error.message ? error.message : String(error)));
+    const force = Boolean(shownCacheKey) && shownCacheKey === entryKey(chainSlug(activeChainId), addressInput.value.trim());
+    runScan({ force }).catch(error => showError(error && error.message ? error.message : String(error)));
   });
 
   addressInput.addEventListener('input', () => {
@@ -771,7 +854,8 @@ export function wireScanner() {
       addressInput.value = preset;
       lastAutoScanValue = '';
       closeSuggestions();
-      runScan().catch(error => showError(error && error.message ? error.message : String(error)));
+      const force = Boolean(shownCacheKey) && shownCacheKey === entryKey(chainSlug(activeChainId), preset);
+      runScan({ force }).catch(error => showError(error && error.message ? error.message : String(error)));
     });
   });
 
@@ -798,8 +882,10 @@ function setChain(chainId, options = {}) {
     && Object.values(previous.presets).some(address => address.toLowerCase() === addressInput.value.trim().toLowerCase());
   activeChainId = next;
   const chain = CHAINS[next];
+  saveLastChain(next);
 
   if (changed) {
+    shownCacheKey = null;
     // Stop an in-flight scan and remove the old chain's report immediately.
     clearTimeout(searchTimer);
     clearTimeout(autoScanTimer);

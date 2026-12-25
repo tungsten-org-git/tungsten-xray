@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tungsten-suite-p2h5ie.freebuff.site/xray/sitemap.xml

@@ -3,14 +3,14 @@
  *
  * All state is local. A scan is counted only after a completed report; invalid
  * input and a repeat scan of an already-counted token are always free. The
- * free allowance is 3 scans per local calendar day and resets on the next day.
+ * free allowance is 10 scans per local calendar day and resets on the next day.
  * Web3Forms delivery never throws. A missing key or a failed request is logged
  * locally, and the invite form stays open so the user can retry.
  */
 
 import { hasByokRpc } from './config.js';
 
-export const FREE_SCAN_LIMIT = 3;
+export const FREE_SCAN_LIMIT = 10;
 export const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
 export const PRO_INTENT_EVENT = 'pro_intent_click';
 export const PRO_INVITE_EVENT = 'pro_invite_request';

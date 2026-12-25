@@ -3,22 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Transaction, Wallet &amp; Contract Analysis for Bitcoin, Ethereum, Base, BSC, and Monero</title>
-  <meta name="description" content="100% client-side inspector for Bitcoin, Monero &amp; EVM transactions. Paste any Tx Hash, Wallet or Contract Address/Name." />
+  <title>Tungsten X-Ray — Token risk scanner and transaction decoder</title>
+  <meta name="description" content="Scan a token contract for honeypots and taxes, or decode Bitcoin, EVM, Tron, Solana and Monero transactions and wallets. No wallet connection. 10 free token scans per day." />
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="Blockchain X-Ray" />
-  <meta property="og:title" content="Blockchain X-Ray — Stop opening 5 tabs to vet one token." />
-  <meta property="og:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in about 2 seconds. Taxes, honeypot, top holders and liquidity. No wallet connection. 100% client-side." />
+  <meta property="og:site_name" content="Tungsten X-Ray" />
+  <meta property="og:title" content="Tungsten X-Ray — Token risk scanner without a wallet connection" />
+  <meta property="og:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in seconds. Taxes, honeypot, top holders and liquidity. No wallet connection. 10 free token scans per day." />
   <meta property="og:url" content="https://tungsten-org-tungsten-xray.static.hf.space/" />
   <meta property="og:image" content="https://tungsten-org-tungsten-xray.static.hf.space/assets/og-preview.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="A sample Blockchain X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
+  <meta property="og:image:alt" content="A sample Tungsten X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:site" content="@TungstenFern" />
-  <meta name="twitter:title" content="Blockchain X-Ray — Stop opening 5 tabs to vet one token." />
-  <meta name="twitter:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in about 2 seconds. No wallet connection. 100% client-side." />
+  <meta name="twitter:title" content="Tungsten X-Ray — Token risk scanner without a wallet connection" />
+  <meta name="twitter:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict. No wallet connection. 10 free token scans per day." />
   <meta name="twitter:image" content="https://tungsten-org-tungsten-xray.static.hf.space/assets/og-preview.png" />
   <meta name="twitter:image:alt" content="A sample Blockchain X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
   <!-- Web3Forms access keys are public routing keys, safe to ship in the page. -->
@@ -1482,7 +1482,7 @@ body.pro-modal-open { overflow: hidden; }
           <span class="trust-dot" aria-hidden="true"></span>
           <span>100% Client-Side &amp; Read-Only — Never asks to connect your wallet</span>
         </div>
-        <p class="copy-hint"><span aria-hidden="true">ℹ</span> Free: 3 token scans per day using hosted public RPCs (resets each day, local time). Add your own RPC in Settings for unlimited scans, or join the Pro waitlist.</p>
+        <p class="copy-hint"><span aria-hidden="true">ℹ</span> Free: 10 token scans per day using hosted public RPCs (resets each day, local time). Add your own RPC in Settings for unlimited scans, or join the Pro waitlist.</p>
         <p class="copy-hint"><span aria-hidden="true">⧉</span> Tip: Click any address, value, or summary text to copy it.</p>
 
         <div class="preset-row" aria-label="Quick test tokens">
@@ -1503,6 +1503,11 @@ body.pro-modal-open { overflow: hidden; }
           <button type="button" class="demo-preset tone-good" data-demo="aero">
             Live: AERO Blue-Chip <span class="demo-verdict">SAFE</span>
           </button>
+        </div>
+
+        <div class="preset-row recent-row" id="recentScansRow" aria-label="Recent scans" hidden>
+          <span class="preset-label">Recent scans</span>
+          <span id="recentScans" class="recent-scans"></span>
         </div>
 
         <details class="scanner-advanced">
@@ -1585,11 +1590,10 @@ body.pro-modal-open { overflow: hidden; }
       <div id="proModalStepOne">
         <div class="pro-kicker">Early access · One-time pack</div>
         <h2 id="proModalTitle">Unlock Unlimited Deep Scans &amp; Pro Simulations — $15 One-Time Pack</h2>
-        <p class="pro-copy" id="proModalIntro">You have used all 3 free token scans for today. They reset tomorrow. Unlock unlimited scans now and deep probes with Pro, or add your own RPC on the next step.</p>
+        <p class="pro-copy" id="proModalIntro">You have used all 10 free token scans for today. They reset tomorrow. Unlock unlimited scans now and deep probes with Pro, or add your own RPC on the next step.</p>
         <ul class="pro-list">
           <li>Unlimited token scans on Ethereum, Base and BSC</li>
           <li>Deep block and time-offset tax probes</li>
-          <li>Shareable PNG verdict cards for every token</li>
         </ul>
         <button type="button" class="primary pro-cta" id="proCtaButton">Get Pro Access ($15)</button>
         <p class="pro-fineprint">No wallet connection. No card is charged in this preview. Pro is rolling out to a small group first.</p>
@@ -1610,7 +1614,7 @@ body.pro-modal-open { overflow: hidden; }
         </form>
         <div class="pro-byok">
           <h3>Or scan now with your own RPC</h3>
-          <p class="pro-copy">Add your own Ethereum, Base or BSC RPC endpoint. Token scans are unlimited and do not use the 3 free daily hosted-RPC scans. No waitlist needed.</p>
+          <p class="pro-copy">Add your own Ethereum, Base or BSC RPC endpoint. Token scans are unlimited and do not use the 10 free daily hosted-RPC scans. No waitlist needed.</p>
           <label class="field-label" for="proByokInput">RPC endpoint URLs (comma separated)</label>
           <div class="pro-form-row">
             <input id="proByokInput" class="scanner-input" type="text" spellcheck="false" autocomplete="off"
@@ -24623,6 +24627,104 @@ ${r.join(`
     return segments;
   }
 
+  // version-a/js/install.js
+  (function() {
+    if (window.__TUNGSTEN_SINGLE_FILE__ || window.__OPENPOLYGLOT_SINGLE_FILE__) return;
+    if (typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches) return;
+    let deferred = null;
+    let taskDone = false;
+    let dismissed = false;
+    function show() {
+      if (!deferred || dismissed || document.getElementById("tungsten-install")) return;
+      const bar = document.createElement("div");
+      bar.id = "tungsten-install";
+      bar.setAttribute("role", "status");
+      bar.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9999;display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 24px);padding:10px 14px;border-radius:12px;background:#111b2d;color:#e7edf6;border:1px solid #26374f;box-shadow:0 8px 24px rgba(0,0,0,.35);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+      const text2 = document.createElement("span");
+      text2.textContent = "Install this app for quick access?";
+      const install = document.createElement("button");
+      install.type = "button";
+      install.textContent = "Install";
+      install.style.cssText = "padding:6px 12px;border-radius:8px;border:0;background:#38bdf8;color:#06202d;font:inherit;font-weight:600;cursor:pointer";
+      const later = document.createElement("button");
+      later.type = "button";
+      later.textContent = "Not now";
+      later.style.cssText = "padding:6px 10px;border-radius:8px;border:1px solid #26374f;background:transparent;color:#e7edf6;font:inherit;cursor:pointer";
+      install.addEventListener("click", async () => {
+        bar.remove();
+        if (!deferred) return;
+        try {
+          deferred.prompt();
+          await deferred.userChoice;
+        } catch (error) {
+        }
+        deferred = null;
+      });
+      later.addEventListener("click", () => {
+        dismissed = true;
+        bar.remove();
+      });
+      bar.append(text2, install, later);
+      document.body.appendChild(bar);
+    }
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferred = event;
+      if (taskDone) show();
+    });
+    window.addEventListener("tungsten:task-done", () => {
+      taskDone = true;
+      if (deferred) show();
+    });
+    window.addEventListener("appinstalled", () => {
+      dismissed = true;
+      const bar = document.getElementById("tungsten-install");
+      if (bar) bar.remove();
+    });
+  })();
+
+  // version-a/js/metrics.js
+  var ENDPOINT = "https://tungsten-suite-p2h5ie.freebuff.site/api/event";
+  var APP = "xray";
+  var VISIT_KEY = "tungsten:last-visit-day";
+  function dayKey(date = /* @__PURE__ */ new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  function isSingleFile() {
+    return Boolean(window.__TUNGSTEN_SINGLE_FILE__ || window.__OPENPOLYGLOT_SINGLE_FILE__);
+  }
+  function trackEvent(event) {
+    try {
+      if (isSingleFile()) return;
+      if (!/^https?:$/.test(location.protocol)) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const body = JSON.stringify({ app: APP, event: String(event) });
+      if (typeof navigator.sendBeacon === "function" && navigator.sendBeacon(ENDPOINT, body)) return;
+      fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "content-type": "text/plain;charset=UTF-8" },
+        body,
+        keepalive: true
+      }).catch(() => {
+      });
+    } catch (error) {
+    }
+  }
+  function trackPageView() {
+    const today = dayKey();
+    let previous = null;
+    try {
+      previous = localStorage.getItem(VISIT_KEY);
+      localStorage.setItem(VISIT_KEY, today);
+    } catch (error) {
+    }
+    trackEvent("page_view");
+    if (previous && previous !== today) trackEvent("return_visit");
+  }
+
   // version-a/js/config.js
   var CHAIN_LABELS = {
     auto: "Auto-detect chain",
@@ -24749,10 +24851,10 @@ ${r.join(`
     }
   }
   function getByokRpcs(storage) {
-    const store = byokStorage(storage);
-    if (!store) return [];
+    const store2 = byokStorage(storage);
+    if (!store2) return [];
     try {
-      const raw = store.getItem(BYOK_RPC_KEY);
+      const raw = store2.getItem(BYOK_RPC_KEY);
       if (!raw) return [];
       let parsed = raw;
       try {
@@ -24766,12 +24868,12 @@ ${r.join(`
     }
   }
   function setByokRpcs(value, storage) {
-    const store = byokStorage(storage);
-    if (!store) return [];
+    const store2 = byokStorage(storage);
+    if (!store2) return [];
     const list = (Array.isArray(value) ? value : String(value || "").split(/[\s,]+/)).map((item) => String(item || "").trim()).filter(Boolean);
     try {
-      if (list.length) store.setItem(BYOK_RPC_KEY, JSON.stringify(list));
-      else store.removeItem(BYOK_RPC_KEY);
+      if (list.length) store2.setItem(BYOK_RPC_KEY, JSON.stringify(list));
+      else store2.removeItem(BYOK_RPC_KEY);
     } catch {
     }
     return list;
@@ -27888,7 +27990,7 @@ ${r.join(`
 
   // version-a/js/pro-gate.js
   var import_meta = {};
-  var FREE_SCAN_LIMIT = 3;
+  var FREE_SCAN_LIMIT = 10;
   var WEB3FORMS_ENDPOINT = "https://api.web3forms.com/submit";
   var PRO_INTENT_EVENT = "pro_intent_click";
   var PRO_INVITE_EVENT = "pro_invite_request";
@@ -27936,28 +28038,28 @@ ${r.join(`
     const day = String(date.getDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
   }
-  function readScanDay(store) {
+  function readScanDay(store2) {
     try {
-      return store?.getItem(STORAGE_KEYS.scanDay) || null;
+      return store2?.getItem(STORAGE_KEYS.scanDay) || null;
     } catch {
       return null;
     }
   }
-  function writeScanDay(store, now) {
+  function writeScanDay(store2, now) {
     try {
-      store?.setItem(STORAGE_KEYS.scanDay, scanDayKey(now));
+      store2?.setItem(STORAGE_KEYS.scanDay, scanDayKey(now));
     } catch {
     }
   }
   function readScannedKeys(storage, now = /* @__PURE__ */ new Date()) {
-    const store = safeStorage(storage);
-    const value = readJson(store, STORAGE_KEYS.scans, []);
+    const store2 = safeStorage(storage);
+    const value = readJson(store2, STORAGE_KEYS.scans, []);
     const list = Array.isArray(value) ? value.filter((item) => typeof item === "string" && item.includes(":0x")) : [];
     if (!list.length) return [];
-    const savedDay = readScanDay(store);
+    const savedDay = readScanDay(store2);
     const today = scanDayKey(now);
     if (!savedDay) {
-      writeScanDay(store, now);
+      writeScanDay(store2, now);
       return list;
     }
     if (savedDay !== today) return [];
@@ -27978,17 +28080,17 @@ ${r.join(`
     }
   }
   function evaluateScan(storage, chainSlug2, address, now = /* @__PURE__ */ new Date()) {
-    const store = safeStorage(storage);
+    const store2 = safeStorage(storage);
     const key = scanKey(chainSlug2, address);
-    const scanned = readScannedKeys(store, now);
+    const scanned = readScannedKeys(store2, now);
     const known = scanned.includes(key);
     if (!EVM_ADDRESS.test(String(address || ""))) {
       return { allowed: false, reason: "invalid", duplicate: false, used: scanned.length, remaining: 0 };
     }
-    if (isPro(store)) {
+    if (isPro(store2)) {
       return { allowed: true, reason: "pro", duplicate: known, used: scanned.length, remaining: Infinity };
     }
-    if (hasByokRpc(store)) {
+    if (hasByokRpc(store2)) {
       return { allowed: true, reason: "byok", duplicate: known, used: scanned.length, remaining: Infinity };
     }
     const remaining = Math.max(0, FREE_SCAN_LIMIT - scanned.length);
@@ -28001,28 +28103,28 @@ ${r.join(`
     return { allowed: false, reason: "limit", duplicate: false, used: scanned.length, remaining: 0 };
   }
   function recordCompletedScan(storage, chainSlug2, address, now = /* @__PURE__ */ new Date()) {
-    const store = safeStorage(storage);
-    if (!EVM_ADDRESS.test(String(address || ""))) return readScannedKeys(store, now);
-    const scanned = readScannedKeys(store, now);
+    const store2 = safeStorage(storage);
+    if (!EVM_ADDRESS.test(String(address || ""))) return readScannedKeys(store2, now);
+    const scanned = readScannedKeys(store2, now);
     const key = scanKey(chainSlug2, address);
     if (!scanned.includes(key)) scanned.push(key);
-    writeJson(store, STORAGE_KEYS.scans, scanned);
-    writeScanDay(store, now);
+    writeJson(store2, STORAGE_KEYS.scans, scanned);
+    writeScanDay(store2, now);
     return scanned;
   }
   function evaluateDeepProbe(storage) {
-    const store = safeStorage(storage);
-    if (isPro(store)) return { allowed: true, reason: "pro" };
+    const store2 = safeStorage(storage);
+    if (isPro(store2)) return { allowed: true, reason: "pro" };
     return {
       allowed: false,
-      reason: hasRequestedInvite(store) ? "invite-pending" : "pro"
+      reason: hasRequestedInvite(store2) ? "invite-pending" : "pro"
     };
   }
   function markInviteRequested(storage, handle) {
-    const store = safeStorage(storage);
+    const store2 = safeStorage(storage);
     try {
-      store?.setItem(STORAGE_KEYS.invite, "1");
-      if (handle) store?.setItem(STORAGE_KEYS.handle, String(handle).slice(0, 120));
+      store2?.setItem(STORAGE_KEYS.invite, "1");
+      if (handle) store2?.setItem(STORAGE_KEYS.handle, String(handle).slice(0, 120));
     } catch {
     }
   }
@@ -28034,8 +28136,8 @@ ${r.join(`
     }
   }
   function recordPaywallEvent(storage, event, context2 = {}) {
-    const store = safeStorage(storage);
-    const events = readJson(store, STORAGE_KEYS.events, []);
+    const store2 = safeStorage(storage);
+    const events = readJson(store2, STORAGE_KEYS.events, []);
     const next = Array.isArray(events) ? events.slice(-(MAX_EVENTS - 1)) : [];
     next.push({
       event: String(event),
@@ -28046,7 +28148,7 @@ ${r.join(`
       timestamp: context2.timestamp || (/* @__PURE__ */ new Date()).toISOString(),
       delivered: context2.delivered === true
     });
-    writeJson(store, STORAGE_KEYS.events, next);
+    writeJson(store2, STORAGE_KEYS.events, next);
     return next;
   }
   function resolveWeb3FormsKey(options = {}) {
@@ -28207,7 +28309,7 @@ ${r.join(`
     };
     const intro = $2("proModalIntro");
     if (intro) {
-      intro.textContent = context.reason === "scan" ? "You have used all 3 free token scans for today. They reset tomorrow. Pro unlocks unlimited scans now and deep probes." : "Deep probes run 6 extra block and time-offset simulations. They are part of Pro.";
+      intro.textContent = context.reason === "scan" ? "You have used all 10 free token scans for today. They reset tomorrow. Pro unlocks unlimited scans now and deep probes." : "Deep probes run 6 extra block and time-offset simulations. They are part of Pro.";
     }
     const byokInput = $2("proByokInput");
     if (byokInput) byokInput.value = getByokRpcs().join(", ");
@@ -28344,6 +28446,99 @@ ${r.join(`
     const saved = readProHandle();
     const input = $2("proHandleInput");
     if (input && saved) input.value = saved;
+  }
+
+  // version-a/js/scan-store.js
+  var LAST_CHAIN_KEY = "xray:last-chain:v1";
+  var CACHE_KEY = "xray:scan-cache:v1";
+  var RECENT_KEY = "xray:recent-scans:v1";
+  var MAX_CACHE = 25;
+  var MAX_RECENT = 8;
+  function store() {
+    try {
+      return typeof localStorage !== "undefined" ? localStorage : null;
+    } catch {
+      return null;
+    }
+  }
+  function readJson2(key, fallback) {
+    try {
+      const raw = store()?.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return parsed == null ? fallback : parsed;
+    } catch {
+      return fallback;
+    }
+  }
+  function writeJson2(key, value) {
+    try {
+      store()?.setItem(key, JSON.stringify(value));
+    } catch {
+    }
+  }
+  function dayKey2(now = /* @__PURE__ */ new Date()) {
+    const date = now instanceof Date ? now : new Date(now);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  function entryKey(chainSlug2, address) {
+    return `${String(chainSlug2 || "ethereum").toLowerCase()}:${String(address || "").toLowerCase()}`;
+  }
+  function readLastChain(fallback = null) {
+    const value = Number(readJson2(LAST_CHAIN_KEY, 0));
+    return [1, 56, 8453].includes(value) ? value : fallback;
+  }
+  function saveLastChain(chainId) {
+    writeJson2(LAST_CHAIN_KEY, Number(chainId));
+  }
+  function cacheBucket(now) {
+    const bucket = readJson2(CACHE_KEY, null);
+    if (!bucket || bucket.day !== dayKey2(now) || typeof bucket.entries !== "object" || bucket.entries === null) {
+      return { day: dayKey2(now), entries: {} };
+    }
+    return bucket;
+  }
+  function getCachedReport(chainSlug2, address, now = /* @__PURE__ */ new Date()) {
+    const bucket = cacheBucket(now);
+    const hit = bucket.entries[entryKey(chainSlug2, address)];
+    if (!hit || typeof hit !== "object" || !hit.report) return null;
+    return { report: hit.report, savedAt: Number(hit.savedAt) || null };
+  }
+  function putCachedReport(chainSlug2, address, report, now = /* @__PURE__ */ new Date()) {
+    if (!report) return;
+    const bucket = cacheBucket(now);
+    const key = entryKey(chainSlug2, address);
+    delete bucket.entries[key];
+    bucket.entries[key] = { report, savedAt: Date.now() };
+    const keys = Object.keys(bucket.entries);
+    if (keys.length > MAX_CACHE) {
+      keys.sort((a, b) => (bucket.entries[a].savedAt || 0) - (bucket.entries[b].savedAt || 0)).slice(0, keys.length - MAX_CACHE).forEach((old) => delete bucket.entries[old]);
+    }
+    writeJson2(CACHE_KEY, bucket);
+  }
+  function readRecentScans() {
+    const list = readJson2(RECENT_KEY, []);
+    return Array.isArray(list) ? list.filter((item) => item && typeof item.address === "string" && item.address) : [];
+  }
+  function addRecentScan(item) {
+    if (!item || !item.address) return readRecentScans();
+    const list = readRecentScans().filter((old) => entryKey(old.chainSlug, old.address) !== entryKey(item.chainSlug, item.address));
+    list.unshift({
+      chainId: Number(item.chainId) || 1,
+      chainSlug: String(item.chainSlug || "ethereum"),
+      address: String(item.address),
+      symbol: String(item.symbol || "").slice(0, 16),
+      name: String(item.name || "").slice(0, 40),
+      verdict: String(item.verdict || ""),
+      riskScore: Number(item.riskScore) || 0,
+      at: Date.now()
+    });
+    const next = list.slice(0, MAX_RECENT);
+    writeJson2(RECENT_KEY, next);
+    return next;
   }
 
   // version-a/js/share-card.js
@@ -29057,7 +29252,7 @@ ${r.join(`
       "</div>",
       '<div class="scan-hero-meta">Block ' + text(report.blockNumber) + "<br>" + text(durationText(report.durationMs)) + "</div>",
       "</section>",
-      report.demo ? '<div class="demo-banner"><strong>Sample report.</strong> Pre-computed example data, not a live scan. It does not use one of your 3 free daily scans.</div>' : "",
+      report.demo ? '<div class="demo-banner"><strong>Sample report.</strong> Pre-computed example data, not a live scan. It does not use one of your 10 free daily scans.</div>' : "",
       blueChipNote(report),
       '<div class="report-actions"><span class="muted-note">Share this report</span>' + copyKindButton("share", "Copy a share link that opens this scan", "Copy share link") + copyKindButton("summary", "Copy plain-English summary", "Copy summary") + '<button type="button" class="copy-btn card-action" data-share-card="download" aria-label="Download this verdict as a PNG card" title="Download this verdict as a PNG card">Download Card</button>' + (canCopyImage() ? '<button type="button" class="copy-btn card-action" data-share-card="copy" aria-label="Copy this verdict card as an image" title="Copy this verdict card as an image">Copy Image</button>' : "") + copyKindButton("json", "Copy full JSON report", "Copy JSON") + '<button type="button" class="copy-btn card-action" data-export-report="json" aria-label="Export this report as JSON" title="Export this report as JSON">Export JSON</button><button type="button" class="copy-btn card-action" data-export-report="csv" aria-label="Export this report as CSV" title="Export this report as CSV">Export CSV</button></div>',
       '<p class="copy-hint report-copy-hint"><span aria-hidden="true">\u29C9</span> Click any address, value, or summary line in this report to copy it.</p>',
@@ -29510,6 +29705,7 @@ ${r.join(`
   var activeScanAddress = "";
   var activeChain = 1;
   var scanGeneration = 0;
+  var shownCacheKey = null;
   var autoScanTimer = null;
   var lastAutoScanValue = "";
   var flowRunId = 0;
@@ -29524,6 +29720,48 @@ ${r.join(`
   }
   function chainSlug(chainId) {
     return CHAIN_SLUGS2[chainId] || "ethereum";
+  }
+  function formattedTime(ms2) {
+    try {
+      return new Date(ms2 || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return "earlier today";
+    }
+  }
+  function showCachedReport(cached, key, address) {
+    renderReport(cached.report);
+    shownCacheKey = key;
+    setStatus("Showing today's saved result from " + formattedTime(cached.savedAt) + " (no free scan used). Click \u201CScan token\u201D again to refresh.", false);
+    syncScannerUrl({ chainId: activeChainId, token: address });
+  }
+  function renderRecentScans() {
+    const host = $5("recentScans");
+    const row = $5("recentScansRow");
+    if (!host || !row) return;
+    const list = readRecentScans();
+    host.innerHTML = "";
+    if (!list.length) {
+      row.hidden = true;
+      return;
+    }
+    row.hidden = false;
+    list.forEach((item) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = (item.symbol || shortAddress2(item.address)) + (item.verdict ? " \xB7 " + item.verdict : "");
+      button.title = (item.name ? item.name + " \u2014 " : "") + item.address;
+      button.addEventListener("click", () => {
+        const input = $5("scannerAddress");
+        if (!input) return;
+        setChain2(item.chainId, { sync: false });
+        input.value = item.address;
+        lastAutoScanValue = "";
+        closeSuggestions();
+        clearError2();
+        runScan().catch((error) => showError(error && error.message ? error.message : String(error)));
+      });
+      host.appendChild(button);
+    });
   }
   function syncScannerUrl(options = {}) {
     try {
@@ -29863,7 +30101,7 @@ ${r.join(`
     }
     closeSuggestions();
     clearError2();
-    setStatus("Sample report loaded. This example does not use one of your 3 free daily scans.", false);
+    setStatus("Sample report loaded. This example does not use one of your 10 free daily scans.", false);
     renderReport(report);
     syncDemoUrl(id2);
   }
@@ -29877,7 +30115,7 @@ ${r.join(`
     clearError2();
     runScan().catch((error) => showError(error && error.message ? error.message : String(error)));
   }
-  async function runScan() {
+  async function runScan(options = {}) {
     if (running) return;
     const addressInput = $5("scannerAddress");
     const rpcInput = $5("scannerRpc");
@@ -29916,6 +30154,16 @@ ${r.join(`
       openProModal({ reason: "scan", chain: chainSlug(activeChainId), token: address });
       return;
     }
+    const cacheKey = entryKey(chainSlug(activeChainId), address);
+    const wantsFresh = options.force === true || Boolean(deepInput && deepInput.checked);
+    if (!wantsFresh) {
+      const cached = getCachedReport(chainSlug(activeChainId), address);
+      if (cached) {
+        syncScannerUrl({ chainId: activeChainId, token: address });
+        showCachedReport(cached, cacheKey, address);
+        return;
+      }
+    }
     syncScannerUrl({ chainId: activeChainId, token: address });
     running = true;
     scanGeneration += 1;
@@ -29932,6 +30180,7 @@ ${r.join(`
     setStatus("Loading the scanner and latest block\u2026", true);
     try {
       const scanner = await loadScannerModule();
+      trackEvent("scan_started");
       const result = await scanner.scanTokenBrowser({
         address,
         chainId: activeChain,
@@ -29947,7 +30196,24 @@ ${r.join(`
       if (generation !== scanGeneration) return;
       setStatus("Scan finished in " + durationText(result.durationMs) + ".", false);
       renderReport(result.report);
+      shownCacheKey = null;
       recordCompletedScan(void 0, chainSlug(activeChain), activeScanAddress);
+      putCachedReport(chainSlug(activeChain), activeScanAddress, result.report);
+      addRecentScan({
+        chainId: activeChain,
+        chainSlug: chainSlug(activeChain),
+        address: activeScanAddress,
+        symbol: result.report && result.report.token && result.report.token.symbol,
+        name: result.report && result.report.token && result.report.token.name,
+        verdict: result.report && result.report.verdict,
+        riskScore: result.report && result.report.riskScore
+      });
+      renderRecentScans();
+      trackEvent("scan_finished");
+      try {
+        window.dispatchEvent(new Event("tungsten:task-done"));
+      } catch (error) {
+      }
       startTokenFlow({
         address,
         chainId: activeChain,
@@ -29960,7 +30226,9 @@ ${r.join(`
       if (generation !== scanGeneration) return;
       setStatus("", false);
       const message = error && error.message ? error.message : String(error);
-      showError(message + " If the RPC blocks browser requests, try another endpoint or a public RPC that allows CORS.");
+      const busy = /timeout|HTTP 4\d\d|HTTP 5\d\d|rate|fetch|network/i.test(message);
+      const hint = busy ? " The public RPC may be busy. Wait a minute and try again, or add your own RPC under Advanced settings (BYOK)." : " If the RPC blocks browser requests, try another public RPC in Advanced settings or add your own RPC (BYOK).";
+      showError(message + hint);
     } finally {
       if (generation === scanGeneration) scanGeneration += 1;
       running = false;
@@ -30039,7 +30307,8 @@ ${r.join(`
       });
     });
     const initialUrl = readScannerUrl();
-    setChain2(initialUrl.chainId || 1, { sync: false });
+    setChain2(initialUrl.chainId || readLastChain(1), { sync: false });
+    renderRecentScans();
     const initialDemo = new URLSearchParams(location.search).get("demo");
     if (initialDemo && buildDemoReport(initialDemo)) {
       runDemo(initialDemo);
@@ -30056,7 +30325,8 @@ ${r.join(`
     }
     scanButton.addEventListener("click", () => {
       closeSuggestions();
-      runScan().catch((error) => showError(error && error.message ? error.message : String(error)));
+      const force = Boolean(shownCacheKey) && shownCacheKey === entryKey(chainSlug(activeChainId), addressInput.value.trim());
+      runScan({ force }).catch((error) => showError(error && error.message ? error.message : String(error)));
     });
     addressInput.addEventListener("input", () => {
       scheduleSearch();
@@ -30131,7 +30401,8 @@ ${r.join(`
         addressInput.value = preset;
         lastAutoScanValue = "";
         closeSuggestions();
-        runScan().catch((error) => showError(error && error.message ? error.message : String(error)));
+        const force = Boolean(shownCacheKey) && shownCacheKey === entryKey(chainSlug(activeChainId), preset);
+        runScan({ force }).catch((error) => showError(error && error.message ? error.message : String(error)));
       });
     });
     const rpcInput = $5("scannerRpc");
@@ -30151,7 +30422,9 @@ ${r.join(`
     const wasPreset = addressInput && Object.values(previous.presets).some((address) => address.toLowerCase() === addressInput.value.trim().toLowerCase());
     activeChainId = next;
     const chain = CHAINS2[next];
+    saveLastChain(next);
     if (changed) {
+      shownCacheKey = null;
       clearTimeout(searchTimer);
       clearTimeout(autoScanTimer);
       lastAutoScanValue = "";
@@ -31027,7 +31300,7 @@ ${document.documentElement.outerHTML}`;
       title: "Settings",
       html: `<section class="settings-section">
       <h3>${icon("settings")} Custom RPC (bring your own)</h3>
-      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. Hosted public RPCs give 3 free token scans per day (local time); the count resets each day. With your own RPC, token scans are unlimited and never use the free daily hosted-RPC scans. Deep probes stay Pro.</p>
+      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. Hosted public RPCs give 10 free token scans per day (local time); the count resets each day. With your own RPC, token scans are unlimited and never use the free daily hosted-RPC scans. Deep probes stay Pro.</p>
       <label class="field-label" for="byokRpcInput">RPC endpoint URLs</label>
       <textarea id="byokRpcInput" spellcheck="false" placeholder="https://your-rpc.example">${esc(byok)}</textarea>
       <div class="modal-actions modal-actions--left">
@@ -31522,6 +31795,7 @@ ${document.documentElement.outerHTML}`;
     }
   }
   async function boot() {
+    trackPageView();
     shellApi = initShell({
       themeKey: "xray.theme",
       defaultTheme: "dark",

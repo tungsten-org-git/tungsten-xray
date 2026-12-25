@@ -1,5 +1,5 @@
 // Tungsten X-Ray service worker: offline app shell.
-const CACHE_VERSION = 'tungsten-xray-v1.0.0';
+const CACHE_VERSION = 'tungsten-xray-v1.0.1';
 const APP_SHELL = [
   './',
   './index.html',
@@ -43,7 +43,10 @@ const APP_SHELL = [
   './js/wallets.js',
   './assets/scanner.js',
   './icons/favicon.svg',
-  './icons/icon.svg'
+  './icons/icon.svg',
+  './js/metrics.js',
+  './js/install.js',
+  './js/scan-store.js'
 ];
 
 self.addEventListener('install', (event) => {

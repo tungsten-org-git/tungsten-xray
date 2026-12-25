@@ -2,6 +2,8 @@
 
 import { exportDataFile } from './backup.js';
 import { decodeBitcoin } from './bitcoin.js';
+import './install.js';
+import { trackPageView } from './metrics.js';
 import { CHAIN_LABELS, CHAIN_NAMES, getByokRpcs, setByokRpcs } from './config.js';
 import {
   $,
@@ -108,7 +110,7 @@ function openSettings() {
     title: 'Settings',
     html: `<section class="settings-section">
       <h3>${icon('settings')} Custom RPC (bring your own)</h3>
-      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. Hosted public RPCs give 3 free token scans per day (local time); the count resets each day. With your own RPC, token scans are unlimited and never use the free daily hosted-RPC scans. Deep probes stay Pro.</p>
+      <p class="settings-about">Add one or more Ethereum, Base or BSC RPC endpoints, comma separated. Hosted public RPCs give 10 free token scans per day (local time); the count resets each day. With your own RPC, token scans are unlimited and never use the free daily hosted-RPC scans. Deep probes stay Pro.</p>
       <label class="field-label" for="byokRpcInput">RPC endpoint URLs</label>
       <textarea id="byokRpcInput" spellcheck="false" placeholder="https://your-rpc.example">${esc(byok)}</textarea>
       <div class="modal-actions modal-actions--left">
@@ -680,6 +682,7 @@ function readUrlTarget() {
 }
 
 async function boot() {
+  trackPageView();
   shellApi = initShell({
     themeKey: 'xray.theme',
     defaultTheme: 'dark',

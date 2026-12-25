@@ -3,22 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Transaction, Wallet &amp; Contract Analysis for Bitcoin, Ethereum, Base, BSC, and Monero</title>
-  <meta name="description" content="100% client-side inspector for Bitcoin, Monero &amp; EVM transactions. Paste any Tx Hash, Wallet or Contract Address/Name." />
+  <title>Tungsten X-Ray — Token risk scanner and transaction decoder</title>
+  <meta name="description" content="Scan a token contract for honeypots and taxes, or decode Bitcoin, EVM, Tron, Solana and Monero transactions and wallets. No wallet connection. 10 free token scans per day." />
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="Blockchain X-Ray" />
-  <meta property="og:title" content="Blockchain X-Ray — Stop opening 5 tabs to vet one token." />
-  <meta property="og:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in about 2 seconds. Taxes, honeypot, top holders and liquidity. No wallet connection. 100% client-side." />
+  <meta property="og:site_name" content="Tungsten X-Ray" />
+  <meta property="og:title" content="Tungsten X-Ray — Token risk scanner without a wallet connection" />
+  <meta property="og:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in seconds. Taxes, honeypot, top holders and liquidity. No wallet connection. 10 free token scans per day." />
   <meta property="og:url" content="https://tungsten-org-tungsten-xray.static.hf.space/" />
   <meta property="og:image" content="https://tungsten-org-tungsten-xray.static.hf.space/assets/og-preview.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="A sample Blockchain X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
+  <meta property="og:image:alt" content="A sample Tungsten X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:site" content="@TungstenFern" />
-  <meta name="twitter:title" content="Blockchain X-Ray — Stop opening 5 tabs to vet one token." />
-  <meta name="twitter:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict in about 2 seconds. No wallet connection. 100% client-side." />
+  <meta name="twitter:title" content="Tungsten X-Ray — Token risk scanner without a wallet connection" />
+  <meta name="twitter:description" content="Paste a token contract and get a plain-English SAFE, CAUTION or DANGER verdict. No wallet connection. 10 free token scans per day." />
   <meta name="twitter:image" content="https://tungsten-org-tungsten-xray.static.hf.space/assets/og-preview.png" />
   <meta name="twitter:image:alt" content="A sample Blockchain X-Ray token verdict card beside the headline: Stop opening 5 tabs to vet one token." />
   <!-- Web3Forms access keys are public routing keys, safe to ship in the page. -->
@@ -153,7 +153,7 @@
           <span class="trust-dot" aria-hidden="true"></span>
           <span>100% Client-Side &amp; Read-Only — Never asks to connect your wallet</span>
         </div>
-        <p class="copy-hint"><span aria-hidden="true">ℹ</span> Free: 3 token scans per day using hosted public RPCs (resets each day, local time). Add your own RPC in Settings for unlimited scans, or join the Pro waitlist.</p>
+        <p class="copy-hint"><span aria-hidden="true">ℹ</span> Free: 10 token scans per day using hosted public RPCs (resets each day, local time). Add your own RPC in Settings for unlimited scans, or join the Pro waitlist.</p>
         <p class="copy-hint"><span aria-hidden="true">⧉</span> Tip: Click any address, value, or summary text to copy it.</p>
 
         <div class="preset-row" aria-label="Quick test tokens">
@@ -174,6 +174,11 @@
           <button type="button" class="demo-preset tone-good" data-demo="aero">
             Live: AERO Blue-Chip <span class="demo-verdict">SAFE</span>
           </button>
+        </div>
+
+        <div class="preset-row recent-row" id="recentScansRow" aria-label="Recent scans" hidden>
+          <span class="preset-label">Recent scans</span>
+          <span id="recentScans" class="recent-scans"></span>
         </div>
 
         <details class="scanner-advanced">
@@ -256,11 +261,10 @@
       <div id="proModalStepOne">
         <div class="pro-kicker">Early access · One-time pack</div>
         <h2 id="proModalTitle">Unlock Unlimited Deep Scans &amp; Pro Simulations — $15 One-Time Pack</h2>
-        <p class="pro-copy" id="proModalIntro">You have used all 3 free token scans for today. They reset tomorrow. Unlock unlimited scans now and deep probes with Pro, or add your own RPC on the next step.</p>
+        <p class="pro-copy" id="proModalIntro">You have used all 10 free token scans for today. They reset tomorrow. Unlock unlimited scans now and deep probes with Pro, or add your own RPC on the next step.</p>
         <ul class="pro-list">
           <li>Unlimited token scans on Ethereum, Base and BSC</li>
           <li>Deep block and time-offset tax probes</li>
-          <li>Shareable PNG verdict cards for every token</li>
         </ul>
         <button type="button" class="primary pro-cta" id="proCtaButton">Get Pro Access ($15)</button>
         <p class="pro-fineprint">No wallet connection. No card is charged in this preview. Pro is rolling out to a small group first.</p>
@@ -281,7 +285,7 @@
         </form>
         <div class="pro-byok">
           <h3>Or scan now with your own RPC</h3>
-          <p class="pro-copy">Add your own Ethereum, Base or BSC RPC endpoint. Token scans are unlimited and do not use the 3 free daily hosted-RPC scans. No waitlist needed.</p>
+          <p class="pro-copy">Add your own Ethereum, Base or BSC RPC endpoint. Token scans are unlimited and do not use the 10 free daily hosted-RPC scans. No waitlist needed.</p>
           <label class="field-label" for="proByokInput">RPC endpoint URLs (comma separated)</label>
           <div class="pro-form-row">
             <input id="proByokInput" class="scanner-input" type="text" spellcheck="false" autocomplete="off"
