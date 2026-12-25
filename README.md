@@ -23,9 +23,9 @@ short_description: Plain-English crypto tx, wallet & token risk breakdown
 **What the verdict means:** SAFE / CAUTION / DANGER are heuristic risk verdicts built from public on-chain data and trade simulation. They are not security audits and do not guarantee that a token is safe.
 
 - **Live (Version A, PWA):** https://tungsten-org-tungsten-xray.static.hf.space/
-- **Suite site (same app):** https://tungsten-suite-p2h5ie.freebuff.site/xray/
+- **Suite site (same app):** https://tungsten-suite.tungsten-org.workers.dev/xray/
 - **Single-file offline build (Version B):** [`version-b/index.html`](version-b/index.html) — open from `file://`, no network needed for the app shell.
-- **Guide:** [Honeypot checker for tokens](https://tungsten-suite-p2h5ie.freebuff.site/guides/honeypot-checker)
+- **Guide:** [Honeypot checker for tokens](https://tungsten-suite.tungsten-org.workers.dev/guides/honeypot-checker)
 
 ## What it does
 

@@ -3,7 +3,7 @@
 // No cookies, no IDs, no personal data. Offline use and single-file builds send nothing.
 // Copy this file into an app and change APP to the app id: xray, write, calc or openpolyglot.
 
-const ENDPOINT = 'https://tungsten-suite-p2h5ie.freebuff.site/api/event';
+const ENDPOINT = 'https://tungsten-suite.tungsten-org.workers.dev/api/event';
 const APP = 'xray';
 const VISIT_KEY = 'tungsten:last-visit-day';
 
