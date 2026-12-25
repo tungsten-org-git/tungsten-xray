@@ -137,7 +137,7 @@ export function buildShareCardModel(report) {
     maturity: String(maturity.tier || 'UNKNOWN'),
     blockNumber: report.blockNumber ?? '—',
     generatedAt: report.generatedAt || new Date().toISOString(),
-    footer: 'Blockchain X-Ray • tungsten-fern-blockchain-xray.static.hf.space'
+    footer: 'Blockchain X-Ray • tungsten-suite.tungsten-org.workers.dev/xray/'
   };
 }
 
