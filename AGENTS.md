@@ -3,9 +3,9 @@
 These rules apply to every chat and every repo:
 `README`, `tungsten-shell`, `tungsten-xray`, `tungsten-calc`, `tungsten-calc-lite`, `tungsten-write`, `openpolyglot`, `openpolyglot-lite`.
 
-Each chat has its own private workspace folder, so a file in one chat's folder is not visible to another chat. A copy of this file lives at the root of every repo on Hugging Face (`tungsten-org/<repo>`). In a new chat, pull the repo and read `AGENTS.md` there before you change anything.
+Each chat has its own private workspace folder, so a file in one chat's folder is not visible to another chat. A copy of this file lives at the root of every repo on Hugging Face (`tungsten-org/<repo>`) and on GitHub (`tungsten-org-git/<repo>`). In a new chat, pull the repo and read `AGENTS.md` there before you change anything.
 
-When these rules change, update the copy in every repo and in the chat workspace root.
+When these rules change, update the copy in every repo and in the chat workspace root, then push to both remotes.
 
 ## Git commit author
 
@@ -28,24 +28,41 @@ When these rules change, update the copy in every repo and in the chat workspace
 ## History rules
 
 - On 2026-12-20, the user asked to clean all history in all 8 repos: every commit now has author and committer `tungsten-fern <tungsten-fern@users.noreply.huggingface.co>`, and all co-author / Freebuff / Codebuff lines were removed. Local backup refs `refs/backup/pre-clean` hold the old heads.
-- Do not rewrite history that is already pushed to Hugging Face unless the user explicitly asks for it.
+- Do not rewrite history that is already pushed to Hugging Face or GitHub unless the user explicitly asks for it.
 - Never force push unless the user explicitly asks. When the user asks for a history rewrite, use `--force-with-lease` and never blind `--force`.
-- Do not force push to make a normal change land. For normal pushes, merge or rebase onto the remote branch and push again.
-- Preserve newer remote commits. If the local and remote histories diverge, fetch the remote into a fresh clone and reapply the change on top.
+- Do not force push to make a normal change land. For normal pushes, merge or rebase onto the newest remote branch, then push to both remotes.
+- Preserve newer remote commits from Hugging Face or GitHub. If the local and remote histories diverge, fetch the remote into a fresh clone and reapply the change on top.
 
-## Hugging Face push
+## Push and mirror (Hugging Face and GitHub)
 
-- Remote pattern: `https://huggingface.co/spaces/tungsten-org/<repo>`.
-- Push as the `tungsten-fern` account with the HF token from the environment variable `token`:
+- Every repo has two remotes and must stay identical on both:
+  - `origin`: `https://huggingface.co/spaces/tungsten-org/<repo>`
+  - `github`: `https://github.com/tungsten-org-git/<repo>.git`
+- If a clone has no `github` remote, add it:
+  ```bash
+  git remote add github https://github.com/tungsten-org-git/<repo>.git
+  ```
+- You may push to either remote first, but always mirror the same commit to the other in the same task. Never finish with one remote behind the other.
+- Keep the commit identity `tungsten-fern <tungsten-fern@users.noreply.huggingface.co>` on both remotes. Never change the author email for GitHub.
+- Push to Hugging Face as the `tungsten-fern` account with the HF token from the environment variable `token`:
   ```bash
   AUTH="Basic $(printf 'tungsten-fern:%s' "$token" | base64 -w0)"
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="Authorization: $AUTH" git push origin main
   ```
-- Never write the token into a file, a command you save, a commit, or chat. If a token is missing, ask the user to save it as a project secret.
-- After a push, confirm local and remote HEAD match:
+- Push to GitHub as the `tungstenferngit` account with the token from the environment variable `tokengithubtwo`:
   ```bash
-  git ls-remote https://huggingface.co/spaces/tungsten-org/<repo> refs/heads/main
+  AUTH_GH="Basic $(printf 'x-access-token:%s' "$tokengithubtwo" | base64 -w0)"
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="Authorization: $AUTH_GH" git push github main
   ```
+- Never write `token` or `tokengithubtwo` into a file, a commit, a remote URL, a saved command, or chat. If a token is missing, ask the user to save it as a project secret.
+- After every push, confirm that local, Hugging Face and GitHub `main` point to the same commit:
+  ```bash
+  git rev-parse HEAD
+  git ls-remote https://huggingface.co/spaces/tungsten-org/<repo> refs/heads/main
+  git ls-remote https://github.com/tungsten-org-git/<repo>.git refs/heads/main
+  ```
+- If either remote has newer commits, fetch them and merge or rebase local work onto them. Then push to both remotes. Do not force push.
+- If a push to one remote fails, do not treat the task as done. Report which remote is missing the commit.
 
 ## Suite build and rebuild rules
 
